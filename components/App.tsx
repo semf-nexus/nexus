@@ -38,7 +38,7 @@ export function App() {
   if (!ready || !path || (path.startsWith('/settings') && !known)) return null
   const place = route(path) ?? { board: '' }
   return <><Board key={place.board} at={place.board} open={place.open} row={place.row} />{path === '/welcome' ? <Welcome /> : me && (!place.board || place.board.split('/')[0] === me) && <div className="controls">{asks.map(l => <button key={l.at} className="btn wide" title="Your browser asks again before it may be read" onClick={() => void look(l.at, true)}><Icon name="folder" />Sync {l.name}</button>)}<button className="btn" title="Settings" aria-label="Settings" onClick={() => setTool('settings')}><Icon name="settings" /></button><button className="btn main" onClick={() => setTool('import')}><Icon name="import" />Import</button></div>}
-    {tool && me && <Dialog wide title={tool === 'import' ? 'Import' : 'Settings'} close={() => setTool(undefined)}><div className="sheet">{tool === 'import' ? <Import at={me} given={given} close={() => { setTool(undefined); give(undefined) }} /> : <Settings />}</div></Dialog>}{search !== undefined && <SearchBox key={search} start={search} here={place.board} close={() => setSearch(undefined)} />}<Status /></>
+    {tool && me && <Dialog wide title={tool === 'import' ? 'Import' : 'Settings'} close={() => setTool(undefined)}><div className="sheet">{tool === 'import' ? <Import at={me} given={given} close={() => { setTool(undefined); give(undefined) }} /> : <Settings />}</div></Dialog>}{search !== undefined && <SearchBox key={'search ' + search} start={search} here={place.board} close={() => setSearch(undefined)} />}<Status /></>
 }
 
 export function Top({ crumbs, children }: { crumbs?: React.ReactNode, children?: React.ReactNode }) {
