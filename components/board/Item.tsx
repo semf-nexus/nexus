@@ -8,6 +8,9 @@ import { Markdown } from '../Markdown.tsx'
 import { Chat } from '../Discord.tsx'
 import { Answered } from '../Search.tsx'
 import { useResolve } from '../Notes.tsx'
+import { Panel, PANELS } from './Panel.tsx'
+import { keep } from './projects.tsx'
+import { home, isPlayer, titleOf } from './spaces.ts'
 import { Cover, STATUS } from '../Reading.tsx'
 import { COLORS, STROKE, TEXT, boundary, dashes, ends, fit, isLine, smooth, views, type Point, type View } from './geometry.ts'
 
@@ -19,13 +22,21 @@ export const Drawn = memo(function Drawn({ v, a, b }: { v: View, a: Point, b: Po
     {v.text && <text x={(a.x + b.x) / 2 - x} y={(a.y + b.y) / 2 - y} fill={c} fontSize={TEXT[v.size] * 0.75} textAnchor="middle" dominantBaseline="middle" stroke="#0a0a0a" strokeWidth={6} paintOrder="stroke">{v.text}</text>}</svg>
 })
 type Props = { v: View, editing?: boolean, active?: boolean, done?: () => void, level?: number, px: number, board: string }
+/** How wide, in steps: drawn again only when it makes a difference, and always the same at the same size. */
+const about = (px: number) => 2 ** (Math.round(Math.log2(Math.max(1, px)) * 3) / 3)
 /** Everything on a board but lines. `px` is how wide it is on the screen: nothing is loaded for what can't be read. */
-export const Thing = memo(function Thing({ v, editing, active, done, level = 0, px, board }: Props) {
-  return <div className={'item' + (v.locked ? ' locked' : '')} data-id={v.kind === 'frame' ? undefined : v.id} style={{ left: v.x, top: v.y, width: v.w, height: v.h, zIndex: v.kind === 'frame' ? 0 : v.z }}>
-    <Inside {...{ v, editing, active, done, level, px, board }} />
-    {v.versions > 1 && !level && <button className="tag made versions" title="Two people wrote here at the same time. Click to put both together" onClick={() => { const t = ray(v.at).text; t.set([...new Set(t.all)].join('\n\n')) }}>{v.versions} versions</button>}</div>
-}, (a, b) => a.v === b.v && a.editing === b.editing && a.active === b.active && a.board === b.board && Math.round(Math.log2(a.px) * 2) === Math.round(Math.log2(b.px) * 2))
+export const Thing = memo(function Thing({ v, editing, active, done, level = 0, px: wide, board }: Props) {
+  const px = about(wide)
+  return <div className={'item' + (v.locked ? ' locked' : '')} data-id={v.kind === 'frame' ? undefined : v.id} style={{ left: v.x, top: v.y, width: v.w, height: v.kind === 'panel' && !['new', 'logo'].includes(v.text) && px > 150 ? undefined : v.h, zIndex: v.kind === 'frame' ? 0 : v.z }}>
+    {board === '' && px < 200 && v.text !== 'logo' ? <Node v={v} /> : <Inside {...{ v, editing, active, done, level, px, board }} />}
+    {v.versions > 1 && !level && v.kind !== 'panel' && <button className="tag made versions" title="Two people wrote here at the same time. Click to put both together" onClick={() => { const t = ray(v.at).text; t.set([...new Set(t.all)].join('\n\n')) }}>{v.versions} versions</button>}</div>
+}, (a, b) => a.v === b.v && a.editing === b.editing && a.active === b.active && a.board === b.board && about(a.px) === about(b.px))
 
+/** Someone or something on the outermost Space, from far away: the same size however far, until one is near enough to see in. */
+function Node({ v }: { v: View }) {
+  const n = home.map?.nodes[home.index.get(v.id) ?? -1], [icon, title] = PANELS[v.text] ?? ['space', '']
+  return <div className={'node' + (n && n.at === nexus.me ? ' me' : '')}>{n?.kind === 'player' ? <Avatar src={n.avatar} name={n.name} size={48} /> : <span className={'box' + (n ? '' : ' panelled')}><Icon name={icon} /></span>}<span className="label">{n?.name ?? title}</span></div>
+}
 function Words({ v, editing, done, style, className = '', markdown }: { v: View, editing?: boolean, done?: () => void, style?: CSSProperties, className?: string, markdown?: boolean }) {
   const box = useRef<HTMLTextAreaElement>(null), last = useRef(v.text), [text, set] = useState(v.text), timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const write = (x: string) => { clearTimeout(timer.current); if (x !== last.current) { last.current = x; ray(v.at).text.set(x) } }, grow = () => { const e = box.current; if (e && v.kind === 'text' && e.scrollHeight > v.h + 2) ray(v.at).h.set(e.scrollHeight) }
@@ -44,10 +55,11 @@ function Inside({ v, editing, active, done, level = 0, px, board }: Props) {
       return <><svg width="100%" height="100%" style={{ position: 'absolute', overflow: 'visible' }}>{v.kind === 'rectangle' ? <rect x={i} y={i} width={Math.max(0, W - w)} height={Math.max(0, H - w)} rx={5} {...p} /> : v.kind === 'ellipse' ? <ellipse cx={W / 2} cy={H / 2} rx={Math.max(0, W / 2 - i)} ry={Math.max(0, H / 2 - i)} {...p} /> : <path d={`M${W / 2} ${i}L${W - i} ${H / 2}L${W / 2} ${H - i}L${i} ${H / 2}Z`} {...p} />}</svg><div style={{ position: 'relative', height: '100%' }}><Words {...{ v, editing, done }} className="mid" style={{ ...font, color: v.fill === 'solid' ? '#0a1214' : c, fontSize: TEXT[v.size] * 0.85 }} /></div></>
     }
     case 'draw': return <svg width="100%" height="100%" style={{ overflow: 'visible', pointerEvents: 'none' }}><path d={smooth(v.points)} fill="none" stroke="transparent" strokeWidth={w + 12} style={{ pointerEvents: v.locked || level ? 'none' : 'stroke' }} /><path d={smooth(v.points)} fill={v.fill === 'none' ? 'none' : c + '2e'} stroke={c} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dashes(v.dash, w)} /></svg>
-    case 'frame': return <><div data-id={v.locked ? undefined : v.id} className="frame-name" style={{ fontSize: Math.min(60, Math.max(14, 14 * v.w / Math.max(60, px))), pointerEvents: 'auto' }}>{editing ? <input autoFocus className="field" defaultValue={v.text} onPointerDown={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur() }} onBlur={e => { if (e.target.value !== v.text) ray(v.at).text.set(e.target.value); done?.() }} /> : v.text || 'Frame'}</div><div className="frame-box" style={{ borderColor: v.color === 'white' ? undefined : c }} />{!v.locked && (['top', 'bottom', 'left', 'right'] as const).map(s => <div key={s} data-id={v.id} style={{ position: 'absolute', [s]: -5, ...(s === 'top' || s === 'bottom' ? { left: 0, right: 0, height: 10 } : { top: 0, bottom: 0, width: 10 }), pointerEvents: level ? 'none' : 'auto' }} />)}</>
+    case 'frame': return <><div data-id={v.locked ? undefined : v.id} className="frame-name" style={{ fontSize: level ? 14 : Math.min(60, Math.max(14, 14 * v.w / Math.max(60, px))), pointerEvents: 'auto' }}>{editing ? <input autoFocus className="field" defaultValue={v.text} onPointerDown={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur() }} onBlur={e => { if (e.target.value !== v.text) ray(v.at).text.set(e.target.value); done?.() }} /> : v.text || 'Frame'}</div><div className="frame-box" style={{ borderColor: v.color === 'white' ? undefined : c }} />{!v.locked && (['top', 'bottom', 'left', 'right'] as const).map(s => <div key={s} data-id={v.id} style={{ position: 'absolute', [s]: -5, ...(s === 'top' || s === 'bottom' ? { left: 0, right: 0, height: 10 } : { top: 0, bottom: 0, width: 10 }), pointerEvents: level ? 'none' : 'auto' }} />)}</>
     case 'image': { const src = v.file?.file ? fileUrl(v.at + '/file') : safe(v.url); return src ? v.file?.type === 'application/pdf' ? <div className="cardy"><header><Icon name="note" /><span className="cut">{v.file.name}</span></header>{active ? <iframe title={v.file.name} src={src} style={{ flex: 1, border: 0 }} /> : <div className="in dim"><a className="link" href={src} target="_blank" rel="noopener">Open the PDF</a></div>}</div> : v.file?.type?.startsWith('video/') ? <video className="fill" src={src} controls style={{ width: '100%', height: '100%', background: '#000', borderRadius: 4 }} /> : v.file?.type?.startsWith('audio/') ? <div className="cardy"><header><span className="cut">{v.file.name}</span></header><audio src={src} controls style={{ width: '100%' }} /></div> : v.file && !v.file.type?.startsWith('image/') ? <div className="cardy"><header><Icon name="note" /><a className="cut" href={src} download>{v.file.name}</a></header></div> : <img src={src} alt={v.text || v.file?.name || ''} draggable={false} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'fill', display: 'block', borderRadius: 3 }} /> : <div className="cardy"><div className="in dimmer">Uploading…</div></div> }
     case 'embed': return <Embed {...{ v, active, px }} />
     case 'note': return v.of ? <NoteCard at={v.of} {...{ active, px }} /> : <div className="cardy"><div className={'in' + (active ? ' scrolls' : '')}>{editing ? <Words {...{ v, editing, done }} style={{ fontSize: 13 }} /> : v.text ? <Markdown text={v.text} /> : <span className="dimmer">Double-click to write</span>}</div></div>
+    case 'panel': return <Panel {...{ v, px, board }} />
     case 'space': return v.of ? <Space at={v.of} v={v} level={level} px={px} /> : null
     case 'reading': return v.of ? <ReadingCard at={v.of} /> : null
     case 'ref': return v.of ? <RefCard at={v.of} /> : null
@@ -82,8 +94,9 @@ function RefCard({ at }: { at: string }) {
 /** A Space seen from outside: all of it within its boundary, as small as needed. Zooming in on it goes in. */
 function Space({ at, v, level, px }: { at: string, v: View, level: number, px: number }) {
   const near = px > 130 && level < 3, p = useRay<Project>(at, near ? 3 : 1), loaded = useLoaded(at)
-  if (loaded && !p.title.one) return <div className="space" style={{ borderStyle: 'dashed' }}><div className="name dim"><Icon18 /> A Space you can't see into</div></div>
+  const title = titleOf(nexus.graph, at), person = isPlayer(at), draft = p.draft.one === true, size = Math.min(60, Math.max(17, 13 * v.w / Math.max(60, px)))
+  if (loaded && !title) return <div className="space" style={{ borderStyle: 'dashed' }}><div className="name dim"><Icon18 /> A Space you can't see into</div></div>
   const all = near ? views(nexus.graph, at) : [], b = boundary(all), f = fit(b, v.w, v.h), find = (id: string) => all.find(x => x.id === id)
-  return <div className="space"><div className="name" style={{ fontSize: 17 }}><Icon18 /><span className="cut grow">{p.title.one}</span>{!level && <Access at={at} word={false} />}</div>{near && <div className="inside items still" style={{ transform: `translate(${f.x}px, ${f.y}px) scale(${f.s}) translate(${-b.x}px, ${-b.y}px)` }}>{all.map(x => { if (isLine(x)) { const [a, c] = ends(x, find); return <Drawn key={x.id} v={x} a={a} b={c} /> } return <Thing key={x.id} v={x} board={at} level={level + 1} px={x.w * f.s * px / v.w} /> })}</div>}</div>
+  return <div className={'space' + (draft ? ' draft' : '')}><div className="name" style={{ fontSize: size }}>{person ? <Avatar src={picture((p as any).avatar.one, at + '/avatar')} name={title || at} size={size * 1.35} /> : <Icon18 size={size} />}<span className="cut grow">{title}</span>{!level && !person && <Access at={at} word={false} />}</div>{draft && !level && nexus.may(at) && <div className="suggested"><span className="grow">Suggested from your notes</span><button className="btn main" onClick={() => keep(at)}>Keep</button><button className="btn bad" onClick={() => p.drop()}>Discard</button></div>}{near && <div className="inside items still" style={{ transform: `translate(${f.x}px, ${f.y}px) scale(${f.s}) translate(${-b.x}px, ${-b.y}px)` }}>{all.map(x => { if (isLine(x)) { const [a, c] = ends(x, find); return <Drawn key={x.id} v={x} a={a} b={c} /> } return <Thing key={x.id} v={x} board={at} level={level + 1} px={x.w * f.s * px / v.w} /> })}</div>}</div>
 }
-const Icon18 = () => <span style={{ width: 18, display: 'grid' }} className="link"><Icon name="space" /></span>
+const Icon18 = ({ size = 17 }: { size?: number }) => <span style={{ width: size * 1.06, flex: 'none', display: 'grid' }} className="link"><Icon name="space" /></span>

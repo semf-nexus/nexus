@@ -5,23 +5,44 @@ import type { Commit, Value } from '../../ray/Graph.ts'
 import { nexus, upload, uuid } from '../client.ts'
 import { around, bounds, COLORS, ends, isLine, smooth, STROKE, TEXT, views, type Box, type Point, type View } from './geometry.ts'
 
+import { derived, isPlayer, isProject, own } from './spaces.ts'
+
 export type Fields = Record<string, Value | undefined>
+/** What one puts on one's own place is seen by whoever sees one, unless it says otherwise. */
+function ready(board: string): Commit[] {
+  if (!isPlayer(board) || nexus.me !== board || g().has(own(board) + '/.who')) return []
+  return g().at(board + '/name/.who').map(e => g().add(own(board) + '/.who', e.value)).values.slice()
+}
+/** What has a place of its own accord is written once something about it changes. */
+const base = (board: string, id: string): Fields => {
+  if (g().has(`${board}/items/${id}/kind`)) return {}
+  const v = derived(g(), board).find(v => v.id === id); if (!v) return {}
+  return { kind: v.kind, x: v.x, y: v.y, w: v.w, h: v.h || 300, z: v.z, ...v.text ? { text: v.text } : {}, ...v.of ? { of: ref(v.of) } : {} }
+}
 const g = () => nexus.graph
 export const top = (board: string) => views(g(), board).reduce((m, v) => Math.max(m, v.z), 0) + 1
-export function make(board: string, fields: Fields, more: Commit[] = []) { const id = uuid().slice(0, 12); nexus.commit(...more, ...commits(g(), `${board}/items/${id}`, { z: top(board), ...fields })); return id }
-export const change = (board: string, all: Iterable<[string, Fields]>) => nexus.commit(...[...all].flatMap(([id, f]) => commits(g(), `${board}/items/${id}`, f)))
-export const remove = (board: string, ids: Iterable<string>) => nexus.commit(...[...ids].map(id => g().drop(`${board}/items/${id}`)))
+export function make(board: string, fields: Fields, more: Commit[] = []) { const id = uuid().slice(0, 12); nexus.commit(...ready(board), ...more, ...commits(g(), `${board}/items/${id}`, { z: top(board), ...fields })); return id }
+export const change = (board: string, all: Iterable<[string, Fields]>) => nexus.commit(...ready(board), ...[...all].flatMap(([id, f]) => commits(g(), `${board}/items/${id}`, { ...base(board, id), ...f })))
+export function remove(board: string, ids: Iterable<string>) {
+  const all = views(g(), board).filter(v => new Set(ids).has(v.id)), list = all.filter(v => g().has(v.at + '/kind')).map(v => g().drop(v.at))
+  if (isProject(board)) return nexus.commit(...list)
+  // Here a project or a note isn't only shown: this is where it is.
+  const things = all.filter(v => v.of?.startsWith(board + '/')), title = (v: View) => String(g().at(v.of + '/title').one?.value ?? 'this')
+  if (things.length && !confirm(things.length === 1 ? `Remove “${title(things[0])}” and everything in it?` : `Remove ${things.length} things and everything in them?`)) return
+  if (!things.length && !list.length && all.length) return nexus.say('This is always here. It can be moved')
+  nexus.commit(...list, ...things.map(v => g().drop(v.of!)))
+}
 
 /** Items as they are, to put elsewhere: here, on another board, or in another window. */
 export function copy(board: string, ids: Iterable<string>) {
-  return [...ids].map(id => { const at = `${board}/items/${id}`, f: Fields = { id }; for (const k of g().children(at)) if (k !== '.who') { const x = g().at(`${at}/${k}`).one; if (x) f[k] = x.value } return f })
+  return [...ids].filter(id => views(g(), board).find(v => v.id === id)?.kind !== 'panel').map(id => { const at = `${board}/items/${id}`, f: Fields = { id, ...base(board, id) }; for (const k of g().children(at)) if (k !== '.who') { const x = g().at(`${at}/${k}`).one; if (x) f[k] = x.value } return f })
 }
 export function paste(board: string, items: Fields[], to?: Point | null): string[] {
   const ids = new Map(items.map(x => [String(x.id), uuid().slice(0, 12)])), groups = new Map<string, string>(), boxes = items.filter(x => x.kind !== 'line' && x.kind !== 'arrow').map(x => ({ x: Number(x.x) || 0, y: Number(x.y) || 0, w: Number(x.w) || 1, h: Number(x.h) || 1 })), b = around(boxes.length ? boxes : items.map(x => ({ x: (x.from as any)?.x ?? 0, y: (x.from as any)?.y ?? 0, w: 1, h: 1 })))
   if (!b) return []
   const dx = to ? to.x - b.x - b.w / 2 : to === null ? 0 : 24, dy = to ? to.y - b.y - b.h / 2 : to === null ? 0 : 24; let z = top(board)
   const end = (x: any) => x && typeof x === 'object' ? { x: (Number(x.x) || 0) + dx, y: (Number(x.y) || 0) + dy, ...ids.has(x.item) ? { item: ids.get(x.item)! } : {} } : undefined
-  nexus.commit(...items.sort((a, b) => Number(a.z) - Number(b.z)).flatMap(({ id, group, answer, ...f }) => commits(g(), `${board}/items/${ids.get(String(id))}`, { ...f, x: (Number(f.x) || 0) + dx, y: (Number(f.y) || 0) + dy, z: z++, from: end(f.from), to: end(f.to), group: group ? groups.get(String(group)) ?? (groups.set(String(group), uuid().slice(0, 8)), groups.get(String(group))) : undefined })))
+  nexus.commit(...ready(board), ...items.sort((a, b) => Number(a.z) - Number(b.z)).flatMap(({ id, group, answer, ...f }) => commits(g(), `${board}/items/${ids.get(String(id))}`, { ...f, x: (Number(f.x) || 0) + dx, y: (Number(f.y) || 0) + dy, z: z++, from: end(f.from), to: end(f.to), group: group ? groups.get(String(group)) ?? (groups.set(String(group), uuid().slice(0, 8)), groups.get(String(group))) : undefined })))
   return [...ids.values()]
 }
 export function order(board: string, ids: Set<string>, front: boolean) { const all = views(g(), board), some = all.filter(v => ids.has(v.id)).sort((a, b) => a.z - b.z), least = all.reduce((m, v) => Math.min(m, v.z), 0); change(board, some.map((v, i) => [v.id, { z: front ? top(board) + i : least - some.length + i }])) }

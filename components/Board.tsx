@@ -4,38 +4,42 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as Pointing } from 'react'
 import { commits } from '../ray/Ray.ts'
 import type { Found, Project } from '../nexus/Nexus.ts'
-import { go, nexus, ray, useLoaded, useMe, useRay, useRun, useVersion, uuid } from './client.ts'
+import { go, nexus, ray, step, travel, useLoaded, useMe, useRay, useRun, useVersion, uuid } from './client.ts'
 import { Top } from './App.tsx'
 import { Access, Avatar, Dialog, Edit, Go, Icon, Menu, Tags, Who, ago, picture } from './ui.tsx'
 import { Share } from './Share.tsx'
 import { AddReading } from './Reading.tsx'
-import { Follow, keep } from './Profile.tsx'
+import { Follow, keep } from './board/projects.tsx'
 import { Drawn, Thing } from './board/Item.tsx'
 import { COLORS, STROKE, around, boundary, bounds, centre, ends, fit, isLine, smooth, thin, touch, views, within, type Box, type Camera, type Point, type View } from './board/geometry.ts'
 import { align, change, copy, drop, make, order, paste, place, put, remove, save, type Fields } from './board/actions.ts'
 
-const cameras = new Map<string, Camera>(), parents = new Map<string, { board: string, item: string }>()
+import { above as outside, arriving, cameras, home, isPlayer, isProject, isVault, own, parents, relations, route, titleOf, unfold, unfolded } from './board/spaces.ts'
+
+/** What does something itself when it is pressed. */
+const CONTROL = 'textarea, input, a, button, select, iframe, label, video, audio, .edit'
 type Tool = 'select' | 'hand' | 'draw' | 'erase' | 'line' | 'arrow' | 'rectangle' | 'ellipse' | 'diamond' | 'text' | 'sticky' | 'note' | 'frame' | 'question' | 'space' | 'comment'
 const TOOLS: ([Tool, string, string] | null)[] = [['select', 'v', 'Select'], ['hand', 'h', 'Move around'], null, ['draw', 'd', 'Draw'], ['erase', 'e', 'Erase'], ['arrow', 'a', 'Arrow'], ['line', 'l', 'Line'], ['rectangle', 'r', 'Rectangle'], ['ellipse', 'o', 'Ellipse'], ['diamond', 'g', 'Diamond'], null, ['text', 't', 'Text'], ['sticky', 's', 'Sticky note'], ['note', 'n', 'Note'], ['frame', 'f', 'Frame'], ['space', 'p', 'Space: a project within this one'], ['question', 'q', 'Question'], ['comment', 'c', 'Comment']]
 const SIZES: Partial<Record<Tool, [number, number]>> = { text: [260, 32], sticky: [200, 200], note: [300, 220], frame: [640, 420], rectangle: [180, 110], ellipse: [180, 110], diamond: [160, 140], question: [380, 240], space: [460, 330] }
 const STYLED = ['color', 'size', 'fill', 'dash'] as const, CORNERS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const
-type Mode = { kind: 'pan', last: Point } | { kind: 'move', from: Point, boxes: Map<string, View>, moved: boolean, others: Box[], all: Box } | { kind: 'size', corner: string, box: Box, boxes: Map<string, View> } | { kind: 'rope', from: Point, was: Set<string> } | { kind: 'draw', points: number[] } | { kind: 'make', tool: Tool, from: Point } | { kind: 'end', id: string, which: 'from' | 'to' } | { kind: 'erase' }
+type Mode = { kind: 'pan', last: Point, id?: string, control?: boolean } | { kind: 'move', id: string, again: boolean, from: Point, boxes: Map<string, View>, moved: boolean, others: Box[], all: Box } | { kind: 'size', corner: string, box: Box, boxes: Map<string, View> } | { kind: 'rope', from: Point, was: Set<string> } | { kind: 'draw', points: number[] } | { kind: 'make', tool: Tool, from: Point } | { kind: 'end', id: string, which: 'from' | 'to' } | { kind: 'erase' }
 
-/** The board, once there is one to see: it may come into sight while looking, when someone shares it. */
+/** A Space, once there is one to see: it may come into sight while looking, when someone shares it. */
 export function Board({ at, open }: { at: string, open?: string }) {
-  const it = useRay<Project>(at, 3), loaded = useLoaded(at), me = useMe()
-  if (it.title.one) return <Inside at={at} open={open} />
-  return <><Top crumbs={<Go to={'/' + at.split('/')[0]}>{at.split('/')[0]}</Go>} /><div className="page">{loaded && <><h1>Nothing you can see</h1><p className="dim">{me ? 'It isn\'t there, or isn\'t shared with you.' : 'It isn\'t there, or is only for some. Logging in may help.'}</p></>}</div></>
+  useRay<Project>(at, 3); useVersion('~home'); const loaded = useLoaded(at), me = useMe()
+  if (at === '' ? home.map : titleOf(nexus.graph, at) || nexus.graph.has(at + '/kind')) return <Inside at={at} open={open} />
+  return <><Top crumbs={at ? <Go to={'/' + at.split('/')[0]}>{at.split('/')[0]}</Go> : undefined} /><div className="board"><div className="grid dots" />{loaded && <div className="nowhere"><h1>Nothing you can see</h1><p className="dim">{me ? 'It isn\'t there, or isn\'t shared with you.' : 'It isn\'t there, or is only for some. Logging in may help.'}</p><Go to="/" className="btn">See everything</Go></div>}</div></>
 }
 function Inside({ at, open }: { at: string, open?: string }) {
-  const it = useRay<Project>(at, 3), talk = useRay(at + '/comments', 4), loaded = useLoaded(at), me = useMe(); useVersion('~people')
-  const may = nexus.may(at), mayTalk = may || nexus.may(at + '/comments', '&='), box = useRef<HTMLDivElement>(null)
+  const project = isProject(at), person = isPlayer(at), vault = isVault(at), name = titleOf(nexus.graph, at)
+  const it = useRay<Project>(at, 3), talk = useRay(project ? at + '/comments' : '', 4), loaded = useLoaded(at) || at === '', me = useMe(); useVersion('~people'); useVersion('~home'); useVersion('~layout')
+  const may = at !== '' && nexus.may(own(at)), mayTalk = project && (may || nexus.may(at + '/comments', '&=')), box = useRef<HTMLDivElement>(null)
   const cam = useRef<Camera>(cameras.get(at) ?? { x: -600, y: -400, z: 1 }), [, draw] = useState(0), frame = useRef(0)
   const again = () => { if (!frame.current) frame.current = requestAnimationFrame(() => { frame.current = 0; draw(n => n + 1) }) }
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [tool, setTool] = useState<Tool>('select'), [picked, pick] = useState<Set<string>>(new Set()), [editing, edit] = useState<string>(), [active, activate] = useState<string>(), [menu, setMenu] = useState<Point>(), [style, setStyle] = useState<Record<string, string>>({ color: 'white', size: 'm', fill: 'none', dash: 'solid' })
-  const [pane, setPane] = useState<'history' | 'about'>(), [share, setShare] = useState(false), [insert, setInsert] = useState<'find' | 'reading'>(), [comment, setComment] = useState<string | Point>()
-  const over = useRef(new Map<string, Fields>()), mode = useRef<Mode>(undefined), rope = useRef<Box>(undefined), guides = useRef<Box[]>([]), gone = useRef(new Set<string>()), points = useRef(new Map<number, Point>()), held = useRef(false), mouse = useRef<Point>({ x: 0, y: 0 }), clip = useRef(''), sentAt = useRef(0)
+  const [pane, setPane] = useState<'history' | 'about'>(), [share, setShare] = useState(false), [insert, setInsert] = useState<'find' | 'reading'>(), [comment, setComment] = useState<string | Point>(), [over_, setOver] = useState<string>()
+  const over = useRef(new Map<string, Fields>()), mode = useRef<Mode>(undefined), rope = useRef<Box>(undefined), guides = useRef<Box[]>([]), gone = useRef(new Set<string>()), points = useRef(new Map<number, Point>()), held = useRef(false), pressed = useRef<{ x: number, y: number, moved: boolean }>(undefined), mouse = useRef<Point>({ x: 0, y: 0 }), clip = useRef(''), sentAt = useRef(0)
 
   // ---- What there is ----
   const all = views(nexus.graph, at).map(v => { const o = over.current.get(v.id); return o ? { ...v, ...o } as View : v }), byId = new Map(all.map(v => [v.id, v])), find = (id: string) => byId.get(id)
@@ -43,30 +47,70 @@ function Inside({ at, open }: { at: string, open?: string }) {
   const seen: Box = { x: c.x - 100 / c.z, y: c.y - 100 / c.z, w: (size.w + 200) / c.z, h: (size.h + 200) / c.z }, some = all.filter(v => picked.has(v.id)), ring = around(some.map(v => bounds(v, find))), edge = boundary(all)
   const latest = useRef<any>(null); latest.current = { all, byId, picked, some, may, tool, editing, size, loaded }
   const set = (z: Camera) => { cam.current = z; cameras.set(at, z); again() }
-  const go_ = (b: Box, most = 1.4) => { const z = Math.min(most, Math.max(0.02, Math.min((size.w - 90) / b.w, (size.h - 170) / b.h))); set({ z, x: b.x + b.w / 2 - size.w / 2 / z, y: b.y + b.h / 2 - size.h / 2 / z }) }
+  /** Where to look from to see this: all of it, or, when it is something to read, as wide as fits and from its top. */
+  const look = (b: Box, most = 1.15, least = 0.004): Camera => { const narrow = size.w < 760, px = narrow ? 12 : 50, top = person || vault || !at ? (narrow ? 100 : 104) : 64, W = size.w - 2 * px, H = size.h - top - (narrow ? 74 : 80), z = Math.min(most, Math.max(least, Math.min(W / b.w, H / b.h))); return { z, x: b.w * z > W + 1 ? b.x - px / z : b.x + b.w / 2 - size.w / 2 / z, y: b.h * z > H + 1 ? b.y - top / z : b.y + b.h / 2 - (top + H / 2) / z } }
+  const read = (b: Box) => look(b, 1.15, Math.min(1.15, (size.w - (size.w < 760 ? 24 : 100)) / b.w))
+  const landing = (): Camera => {
+    if (person) { const about = all.find(v => v.id === 'about'), near = around(all.filter(v => !isLine(v) && v.id !== 'import' && v.id !== 'settings' && !v.id.startsWith('n-'))); return size.w < 760 && about ? read(about) : near ? look(near, 1.1, 0.4) : whole(edge) }
+    if (vault) { const info = all.find(v => v.id === 'info'); return size.w < 760 && info ? read(info) : look(edge, 1, 0.06) }
+    return at ? whole(edge) : look(around(all) ?? edge, 0.13)
+  }
+  /** Something here, by its name: where to look from, unfolded if it is a note. */
+  function spot(id: string): Camera | undefined {
+    const v = find(id); if (!v) return
+    if (v.kind === 'note' && v.of) { unfold(v.at); return read({ ...v, w: 700, h: 900 }) }
+    pick(new Set(may && !['panel', 'space'].includes(v.kind) ? [id] : [])); return v.kind === 'panel' ? read(v) : look(bounds(v, find))
+  }
 
   useLayoutEffect(() => { const e = box.current!, f = () => setSize({ w: e.clientWidth, h: e.clientHeight }); f(); const o = new ResizeObserver(f); o.observe(e); return () => o.disconnect() }, [])
-  const placed = useRef(cameras.has(at))
-  useEffect(() => { if (!loaded || size.w < 2) return; if (open) { const v = find(open), t = talk[open]; if (v) { go_(bounds(v, find)); pick(new Set([v.id])); placed.current = true; go('/' + at, true) } else if (t.x.one !== undefined) { set({ z: 1, x: t.x.one - size.w / 2, y: t.y.one - size.h / 2 }); setComment(open); placed.current = true; go('/' + at, true) } } if (!placed.current) { placed.current = true; go_(edge) } }, [loaded, open, size])
-  useEffect(() => { if (it.title.one) document.title = `${it.title.one} · SEMF` }, [it.title.one])
+  // Coming here: through its boundary one is already where one looks; from elsewhere one flies in.
+  const placed = useRef(false), opened = useRef<string>(undefined)
+  useLayoutEffect(() => {
+    if (!loaded || size.w < 2) return
+    const how = arriving.get(at), first = !placed.current, new_ = open !== opened.current; if (!first && !new_) return
+    if (open && !find(open) && !(project && talk[open].x.one !== undefined)) { if (first) set(landing()); placed.current = true; return }
+    placed.current = true; opened.current = open; arriving.delete(at)
+    if (open && project && !find(open)) { setComment(open); set({ z: 1, x: talk[open].x.one - size.w / 2, y: talk[open].y.one - size.h / 2 }); return }
+    if (!open && (how === 'exact' || !first)) return
+    const to = (open && spot(open)) || landing()
+    if (first && !how) { const z = to.z * 0.6; set({ z, x: to.x + size.w / 2 * (1 / to.z - 1 / z), y: to.y + size.h / 2 * (1 / to.z - 1 / z) }) }
+    fly(to)
+  })
+  useEffect(() => { document.title = at ? `${name} · SEMF` : `${name} · SEMF` }, [name])
+  useEffect(() => () => { if (unfolded.at.startsWith(at + '/items/')) unfold('') }, [])
   // Held, so that going out of it shows it at once.
-  const above = parents.get(at)?.board ?? /^(.*\/projects\/[^/]+)\/projects\/[^/]+$/.exec(at)?.[1]
+  const above = parents.get(at)?.board ?? outside(at)
   useEffect(() => above ? nexus.watch(above, 3) as unknown as () => void : undefined, [above])
+  // Links to somewhere on the canvas are flown to.
+  useEffect(() => {
+    travel.to = path => {
+      const r = route(path); if (!r) return false
+      if (r.board === at) { step(path); if (!r.open || r.open === opened.current) fly((r.open && spot(r.open)) || landing()); return true }
+      const v = all.find(v => v.kind === 'space' && v.of && (v.of === r.board || r.board.startsWith(v.of + '/')))
+      if (v) { enter(v, true, path, r.board); return true }
+      return r.board === above && leave(true, path)
+    }
+    return () => { travel.to = undefined }
+  })
 
   // ---- Through the boundary ----
-  function enter(v: View, smoothly = false) {
+  function enter(v: View, smoothly = false, path = '/' + v.of, into: string | undefined = v.of) {
     if (!v.of) return
     const b = boundary(views(nexus.graph, v.of)), f = fit(b, v.w, v.h), k = cam.current
-    const to = smoothly ? { z: 1 / f.s * Math.min(size.w / b.w, size.h / b.h) * 0.94, x: 0, y: 0 } : k
-    if (smoothly) { to.x = v.x + f.x + b.w * f.s / 2 - size.w / 2 / to.z; to.y = v.y + f.y + b.h * f.s / 2 - size.h / 2 / to.z; return fly(to, () => enter(v)) }
-    cameras.set(v.of, { z: k.z * f.s, x: b.x - (v.x + f.x - k.x) / f.s, y: b.y - (v.y + f.y - k.y) / f.s }); parents.set(v.of, { board: at, item: v.id }); go('/' + v.of)
+    if (smoothly) {
+      const z = 1 / f.s * Math.min(size.w / b.w, size.h / b.h) * 0.94
+      return fly({ z, x: v.x + f.x + b.w * f.s / 2 - size.w / 2 / z, y: v.y + f.y + b.h * f.s / 2 - size.h / 2 / z }, () => { arriving.set(v.of!, 'settle'); enter(v, false, path, into) })
+    }
+    if (!arriving.has(v.of)) arriving.set(v.of, 'exact')
+    if (into !== v.of) arriving.delete(v.of)
+    cameras.set(v.of, { z: k.z * f.s, x: b.x - (v.x + f.x - k.x) / f.s, y: b.y - (v.y + f.y - k.y) / f.s }); parents.set(v.of, { board: at, item: v.id }); step(path)
   }
-  function leave() {
-    if (!above) return false
-    const from = views(nexus.graph, above), v = from.find(x => x.id === parents.get(at)?.item) ?? from.find(x => x.kind === 'space' && x.of === at); if (!v) return false
+  function leave(smoothly = false, path?: string) {
+    if (above === undefined) return false
+    const from = views(nexus.graph, above), v = from.find(x => x.id === parents.get(at)?.item) ?? from.find(x => x.kind === 'space' && x.of === at); if (!v) { if (smoothly) step(path ?? '/' + above); return smoothly }
     const f = fit(edge, v.w, v.h), k = cam.current, z = k.z / f.s, next = { z, x: v.x + f.x - (edge.x - k.x) * f.s, y: v.y + f.y - (edge.y - k.y) * f.s }
     if (!touch({ x: next.x, y: next.y, w: size.w / z, h: size.h / z }, v)) { next.x = v.x + v.w / 2 - size.w / 2 / z; next.y = v.y + v.h / 2 - size.h / 2 / z }
-    cameras.set(above, next); go('/' + above); return true
+    arriving.set(above, smoothly ? 'settle' : 'exact'); cameras.set(above, next); step(path ?? '/' + above); return true
   }
   const flying = useRef(0)
   function fly(to: Camera, then?: () => void) {
@@ -76,10 +120,10 @@ function Inside({ at, open }: { at: string, open?: string }) {
   }
   function zoom(by: number, p: Point) {
     flying.current++
-    const k = cam.current, z = Math.min(40, Math.max(0.01, k.z * by)), next = { z, x: k.x + p.x / k.z - p.x / z, y: k.y + p.y / k.z - p.y / z }; set(next)
+    const k = cam.current, z = Math.min(40, Math.max(0.004, k.z * by)), next = { z, x: k.x + p.x / k.z - p.x / z, y: k.y + p.y / k.z - p.y / z }; set(next)
     const { w, h } = latest.current.size
-    if (by > 1) { const m = { x: next.x + w / 2 / z, y: next.y + h / 2 / z }, v = (latest.current.all as View[]).find(v => v.kind === 'space' && v.of && within(v, m)); if (v && Math.max(v.w * z / w, v.h * z / h) > 1 && Math.min(v.w * z / w, v.h * z / h) > 0.55 && nexus.graph.has(v.of + '/title')) enter(v) }
-    else if (above && Math.max(edge.w * z / w, edge.h * z / h) < 0.5) leave()
+    if (by > 1) { const m = { x: next.x + w / 2 / z, y: next.y + h / 2 / z }, v = (latest.current.all as View[]).find(v => v.kind === 'space' && v.of && within(v, m)); if (v && Math.max(v.w * z / w, v.h * z / h) > 1 && Math.min(v.w * z / w, v.h * z / h) > 0.55 && v.of && titleOf(nexus.graph, v.of)) enter(v) }
+    else if (above !== undefined && Math.max(edge.w * z / w, edge.h * z / h) < 0.5) leave()
   }
   const calls = useRef({ zoom, leave }); calls.current = { zoom, leave }
   useEffect(() => {
@@ -87,6 +131,8 @@ function Inside({ at, open }: { at: string, open?: string }) {
       // What is being read or used scrolls by itself.
       if ((e.target as HTMLElement).closest('.scrolls, .pane, textarea') && !e.ctrlKey) return
       e.preventDefault(); const r = el.getBoundingClientRect(), p = { x: e.clientX - r.left, y: e.clientY - r.top }, y = e.deltaMode ? e.deltaY * 30 : e.deltaY
+      // Something longer than the window is read by going down along it.
+      const tall = (e.target as HTMLElement).closest('.panel'); if (tall && !e.ctrlKey && !e.metaKey && tall.getBoundingClientRect().height > r.height - 60) { const k = cam.current; return set({ ...k, x: k.x + e.deltaX / k.z, y: k.y + y / k.z }) }
       if (e.ctrlKey || e.metaKey || (!e.deltaX && Math.abs(y) >= 50 && !e.shiftKey)) calls.current.zoom(Math.exp(-Math.max(-80, Math.min(80, y)) * (e.ctrlKey && Math.abs(y) < 50 ? 0.012 : 0.0035)), p)
       else { const k = cam.current; set({ ...k, x: k.x + (e.shiftKey && !e.deltaX ? y : e.deltaX) / k.z, y: k.y + (e.shiftKey && !e.deltaX ? 0 : y) / k.z }) }
     }
@@ -97,14 +143,17 @@ function Inside({ at, open }: { at: string, open?: string }) {
   const choose = (ids: Iterable<string>) => { const out = new Set(ids); for (const id of [...out]) { const g = byId.get(id)?.group; if (g) for (const v of all) if (v.group === g) out.add(v.id) } pick(out) }
   const hit = (p: Point, skip?: string) => [...all].sort((a, b) => b.z - a.z).find(v => v.id !== skip && !isLine(v) && v.kind !== 'draw' && v.kind !== 'frame' && within(v, p))
   function down(e: Pointing) {
-    const el = e.target as HTMLElement; if (el.closest('.ui, textarea, input, a, button, iframe, select')) return
-    box.current!.setPointerCapture(e.pointerId); points.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); setMenu(undefined); flying.current++
+    const el = e.target as HTMLElement, control = !!el.closest(CONTROL), finger = e.pointerType === 'touch'
+    if (el.closest('.ui, .veil') || control && (!finger || el.closest('textarea, input, select'))) return
+    points.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); pressed.current = { x: e.clientX, y: e.clientY, moved: false }; setMenu(undefined); flying.current++
     if (points.current.size > 1) { mode.current = undefined; over.current.clear(); rope.current = undefined; return again() }
     const p = here(e), id = el.closest('[data-id]')?.getAttribute('data-id') ?? undefined
     if (editing) edit(undefined); if (active && id !== active) activate(undefined); if (typeof comment !== 'string') setComment(undefined)
-    ;(document.activeElement as HTMLElement | null)?.blur?.()
+    if (!control) (document.activeElement as HTMLElement | null)?.blur?.()
     if (e.button === 2) { if (id && !picked.has(id)) choose([id]); else if (!id) { const l = all.find(v => v.locked && within(v, p)); pick(new Set(l ? [l.id] : [])) } return }
-    if (e.button === 1 || tool === 'hand' || held.current || (!may && tool !== 'comment')) { mode.current = { kind: 'pan', last: { x: e.clientX, y: e.clientY } }; if (!may && id) pick(new Set([id])); else if (!may) pick(new Set()); return again() }
+    const grip = el.closest('.handle-dot'), around_ = e.button === 1 || tool === 'hand' || held.current || (!may && tool !== 'comment')
+    // A finger moves the canvas; what it tapped before, it moves.
+    if (around_ || (finger && tool === 'select' && !grip && (control || !id || !picked.has(id)))) { mode.current = { kind: 'pan', last: { x: e.clientX, y: e.clientY }, id: e.button === 1 ? undefined : id, control }; return again() }
     const corner = el.getAttribute('data-corner'), which = el.getAttribute('data-end') as 'from' | 'to' | null
     if (corner && ring) { mode.current = { kind: 'size', corner, box: ring, boxes: new Map(some.filter(v => !v.locked).map(v => [v.id, v])) }; return }
     if (which && some[0]) { mode.current = { kind: 'end', id: some[0].id, which }; return }
@@ -113,18 +162,23 @@ function Inside({ at, open }: { at: string, open?: string }) {
     if (tool === 'erase') { mode.current = { kind: 'erase' }; gone.current.clear(); return }
     if (tool !== 'select') { mode.current = { kind: 'make', tool, from: p }; return }
     if (!id) { if (!e.shiftKey) pick(new Set()); mode.current = { kind: 'rope', from: p, was: e.shiftKey ? picked : new Set() }; return }
-    let now = picked
+    let now = picked; const again_ = picked.size === 1 && picked.has(id)
     if (e.shiftKey) { now = new Set(picked); const g = byId.get(id)?.group, ids = g ? all.filter(v => v.group === g).map(v => v.id) : [id]; for (const x of ids) picked.has(id) ? now.delete(x) : now.add(x); pick(now) }
     else if (!picked.has(id)) { const g = byId.get(id)?.group; now = new Set(g ? all.filter(v => v.group === g).map(v => v.id) : [id]); pick(now) }
     const boxes = new Map<string, View>(); for (const x of now) { const v = byId.get(x); if (!v || v.locked) continue; boxes.set(x, v); if (v.kind === 'frame') for (const o of all) if (!o.locked && o.id !== v.id && within(v, centre(bounds(o, find)))) boxes.set(o.id, o) }
     if (e.altKey && boxes.size) paste(at, copy(at, boxes.keys()), null) // the copy stays, what is held moves
     const own = around([...boxes.values()].map(v => bounds(v, find))); if (!own) return
-    mode.current = { kind: 'move', from: p, boxes, moved: false, all: own, others: all.filter(v => !boxes.has(v.id) && !isLine(v) && v.kind !== 'draw' && touch(v, seen)).slice(0, 200) }
+    mode.current = { kind: 'move', id, again: again_, from: p, boxes, moved: false, all: own, others: all.filter(v => !boxes.has(v.id) && !isLine(v) && v.kind !== 'draw' && touch(v, seen)).slice(0, 200) }
   }
   function move(e: Pointing) {
     const was = points.current.get(e.pointerId), now = { x: e.clientX, y: e.clientY }, r = box.current!.getBoundingClientRect(); mouse.current = { x: now.x - r.left, y: now.y - r.top }
     if (Date.now() - sentAt.current > 70 && loaded) { sentAt.current = Date.now(); const p = here(e); nexus.present(at, p.x, p.y, [...picked]) }
-    if (!was) return
+    if (!was) { if ((at === '' || vault) && e.pointerType === 'mouse') { const id = (e.target as HTMLElement).closest('[data-id]')?.getAttribute('data-id') ?? undefined; if (id !== over_) setOver(id) } return }
+    if (e.pointerType === 'mouse' && !e.buttons) return up(e)
+    // Held on to only once it moves: until then a press is for what is under it.
+    const start = pressed.current; if (start && !start.moved && Math.hypot(now.x - start.x, now.y - start.y) < 4) return
+    if (start) start.moved = true
+    if (!box.current!.hasPointerCapture(e.pointerId)) try { box.current!.setPointerCapture(e.pointerId) } catch {}
     points.current.set(e.pointerId, now)
     if (points.current.size === 2) { const o = [...points.current].find(([id]) => id !== e.pointerId)![1], k = cam.current, a = { x: (was.x + o.x) / 2, y: (was.y + o.y) / 2 }, b = { x: (now.x + o.x) / 2, y: (now.y + o.y) / 2 }; set({ ...k, x: k.x - (b.x - a.x) / k.z, y: k.y - (b.y - a.y) / k.z }); return zoom(Math.hypot(now.x - o.x, now.y - o.y) / (Math.hypot(was.x - o.x, was.y - o.y) || 1), { x: b.x - r.left, y: b.y - r.top }) }
     const m = mode.current, p = here(e); if (!m) return
@@ -158,8 +212,12 @@ function Inside({ at, open }: { at: string, open?: string }) {
     again()
   }
   function up(e: Pointing) {
-    points.current.delete(e.pointerId); const m = mode.current, p = here(e); mode.current = undefined; guides.current = []
+    if (!points.current.has(e.pointerId)) return
+    points.current.delete(e.pointerId); const m = mode.current, p = here(e), still = !pressed.current?.moved && e.type === 'pointerup'; mode.current = undefined; guides.current = []
     const r = rope.current; rope.current = undefined
+    // Pressed without moving: gone to.
+    if (still && m?.kind === 'pan' && !m.control && tool !== 'hand') { const v = m.id ? byId.get(m.id) : undefined; if (!v) { pick(new Set()); fold() } else if (!visit(v, !may || picked.has(v.id))) pick(new Set(v.kind === 'panel' ? [] : [v.id])) }
+    if (still && m?.kind === 'move' && !e.shiftKey && m.boxes.size < 2) { const v = byId.get(m.id); if (v && visit(v, m.again)) return again() }
     if (m?.kind === 'move' || m?.kind === 'size' || m?.kind === 'end') { const done = [...over.current]; over.current.clear(); if (done.length) change(at, done); else if (m.kind === 'move' && !m.moved && m.boxes.size > 1 && !e.shiftKey) { const id = (document.elementsFromPoint(e.clientX, e.clientY).find(x => x.closest?.('[data-id]'))?.closest('[data-id]'))?.getAttribute('data-id'); if (id) choose([id]) } }
     if (m?.kind === 'erase') { if (gone.current.size) remove(at, gone.current); gone.current.clear() }
     if (m?.kind === 'draw') { const q = thin(m.points, 0.7 / c.z), xs = q.filter((_, i) => !(i % 2)), ys = q.filter((_, i) => i % 2), x = Math.min(...xs), y = Math.min(...ys), round = (n: number) => Math.round(n * 100) / 100; make(at, { kind: 'draw', x, y, w: Math.max(1, Math.max(...xs) - x), h: Math.max(1, Math.max(...ys) - y), points: q.map((n, i) => round(n - (i % 2 ? y : x))), ...style }) }
@@ -176,13 +234,21 @@ function Inside({ at, open }: { at: string, open?: string }) {
   const [naming, setName] = useState<string>()
   function twice(e: React.MouseEvent) {
     // Holding on to the pointer makes the board the target of every click: what is under it says what was meant.
-    const under = document.elementFromPoint(e.clientX, e.clientY); if (!under || under.closest('.ui, textarea, input, a, button')) return
+    const under = document.elementFromPoint(e.clientX, e.clientY); if (!under || under.closest('.ui, .veil') || under.closest(CONTROL) || e.button) return
     const p = here(e), id = under.closest('[data-id]')?.getAttribute('data-id'), v = id ? byId.get(id) : undefined
     if (!v) { if (may && tool === 'select') create('text', p, p); return }
-    if (v.kind === 'space') return enter(v, true)
-    if (['embed', 'chat', 'image', 'reading'].includes(v.kind) || (v.kind === 'note' && v.of) || !may) return activate(v.id)
+    if (v.kind === 'space' || v.kind === 'panel' || (v.kind === 'note' && v.of)) { if (v.kind === 'panel') fly(read(v)); else visit(v, true); return }
+    if (['embed', 'chat', 'image', 'reading'].includes(v.kind) || !may) return activate(v.id)
     if (v.kind === 'ref' && v.of) return go('/' + v.of)
     edit(v.id)
+  }
+  const fold = () => { if (unfolded.at) unfold('') }
+  /** Goes into or up to it, when that is what pressing it means. */
+  function visit(v: View, meant: boolean): boolean {
+    if (v.kind === 'space' && v.of && meant) { enter(v, true); return true }
+    if (v.kind === 'panel' && v.text !== 'page' && v.w * cam.current.z < (at ? 200 : 260)) { fly(read(v)); return true }
+    if (v.kind === 'note' && v.of && meant) { pick(new Set()); unfold(v.at); fly(read({ ...v, w: 700, h: 900 })); return true }
+    return false
   }
   const answered = (id: string) => { if (byId.get(id)?.kind === 'question' && may) void nexus.settled().then(() => nexus.run(`${at}/items/${id}`, 'answer')).catch(e => nexus.say(e.message)) }
 
@@ -198,12 +264,12 @@ function Inside({ at, open }: { at: string, open?: string }) {
     if (cmd && k === '0') { done(); return zoom(1 / c.z, { x: size.w / 2, y: size.h / 2 }) } if (cmd && (k === '=' || k === '+' || k === '-')) { done(); return zoom(k === '-' ? 0.8 : 1.25, { x: size.w / 2, y: size.h / 2 }) }
     if (cmd && may && k === 'd') { done(); return act.double() } if (cmd && may && k === 'g') { done(); return some.length ? act.group() : undefined } if (cmd || e.altKey) return
     if (k === ' ') { done(); held.current = true; return again() } if (k === '1' && e.shiftKey || k === '!') return fly(whole(edge)) ; if (k === '2' && ring || k === '@' && ring) return fly(whole(ring!))
-    if (k === 'escape') { setMenu(undefined); setComment(undefined); activate(undefined); if (tool !== 'select') return setTool('select'); if (picked.size) return pick(new Set()); if (above) leave(); return }
-    if (k === 'enter' && some[0]) { done(); const v = some[0]; return v.kind === 'space' ? enter(v, true) : may && !v.of && !['embed', 'image', 'draw'].includes(v.kind) ? edit(v.id) : activate(v.id) }
+    if (k === 'escape') { if (unfolded.at) return fold(); setMenu(undefined); setComment(undefined); activate(undefined); if (tool !== 'select') return setTool('select'); if (picked.size) return pick(new Set()); if (above !== undefined) leave(true); return }
+    if (k === 'enter' && some[0]) { done(); const v = some[0]; return v.kind === 'space' || v.of && v.kind === 'note' ? void visit(v, true) : may && !v.of && !['embed', 'image', 'draw', 'panel'].includes(v.kind) ? edit(v.id) : activate(v.id) }
     if (!may) return
     if (k === 'delete' || k === 'backspace') { done(); return act.remove() } if (k === ']' || k === '[') return order(at, picked, k === ']')
     if (k.startsWith('arrow') && some.length) { done(); const n = (e.shiftKey ? 20 : 2) / Math.min(1, c.z), dx = k === 'arrowleft' ? -n : k === 'arrowright' ? n : 0, dy = k === 'arrowup' ? -n : k === 'arrowdown' ? n : 0, boxes = new Map(some.map(v => [v.id, v])); return change(at, some.filter(v => !v.locked).map(v => [v.id, isLine(v) ? { from: shift(v.from, dx, dy, boxes), to: shift(v.to, dx, dy, boxes) } as Fields : { x: v.x + dx, y: v.y + dy }])) }
-    const t = TOOLS.find(t => t?.[1] === k); if (t) { done(); setTool(t[0]) } if (k === 'i') setInsert('find')
+    const t = TOOLS.find(t => t?.[1] === k); if (t && (project || t[0] !== 'comment')) { done(); setTool(t[0]) } if (k === 'i') setInsert('find')
   }
   const whole = (b: Box): Camera => { const z = Math.min(2, (size.w - 90) / b.w, (size.h - 170) / b.h); return { z, x: b.x + b.w / 2 - size.w / 2 / z, y: b.y + b.h / 2 - size.h / 2 / z } }
   const clipboard = useRef<(e: ClipboardEvent) => void>(undefined)
@@ -223,19 +289,22 @@ function Inside({ at, open }: { at: string, open?: string }) {
   }, [])
 
   // ---- Drawn ----
-  const middle = () => world({ x: size.w / 2, y: size.h / 2 }), m = mode.current, crumbs = trail(at), people = [...nexus.people.values()].filter(p => p.at === at && Date.now() - p.seen < 60_000)
+  const middle = () => world({ x: size.w / 2, y: size.h / 2 }), m = mode.current, crumbs = trail(at), panelled = some.some(v => v.kind === 'panel'), over__ = over_ ?? (vault && picked.size === 1 ? [...picked][0] : undefined), lines = over__ && m?.kind !== 'pan' ? relations(nexus.graph, at, over__) : [], lit = lines.length ? new Set([over__!, ...lines.flatMap(l => [l.from, l.to])]) : undefined, pointed = at === '' && over_ ? home.map?.nodes[home.index.get(over_) ?? -1] : undefined, zoomed = c.z * 10, people = [...nexus.people.values()].filter(p => p.at === at && Date.now() - p.seen < 60_000)
   const gap = 24 * 2 ** Math.round(Math.log2(1 / c.z)) * c.z, lined = some.length === 1 && isLine(some[0]) ? some[0] : undefined, styled = some.length ? some.filter(v => STYLED.some(() => ['text', 'sticky', 'rectangle', 'ellipse', 'diamond', 'draw', 'line', 'arrow', 'frame'].includes(v.kind))) : []
   const restyle = (k: string, x: string) => { setStyle(s => ({ ...s, [k]: x })); if (styled.length) change(at, styled.map(v => [v.id, { [k]: x }])) }
-  return <><Top crumbs={crumbs.map((x, i) => <span key={x.at} style={{ display: 'contents' }}>{i > 0 && <span className="sep">/</span>}{i === crumbs.length - 1 ? <button className="here" style={{ all: 'unset', cursor: 'pointer', color: '#fff', fontWeight: 'bold', overflow: 'hidden', textOverflow: 'ellipsis' }} title="About this project" onClick={() => setPane(pane === 'about' ? undefined : 'about')}>{x.name}</button> : <Go to={'/' + x.at}>{x.name}</Go>}</span>)}>
-      {people.slice(0, 5).map(p => <span key={p.id} title={p.name}>{p.who ? <Avatar src={picture(nexus.graph.at(p.who + '/avatar').one?.value, p.who + '/avatar')} name={p.name} size={24} /> : null}</span>)}{me && at.split('/')[0] !== me && <span className="hide"><Follow at={at} /></span>}
-      {may && <><Access at={at} open={nexus.may(at + '/.who') ? () => setShare(true) : undefined} word={false} />{nexus.may(at + '/.who') && <button className="btn hide" onClick={() => setShare(true)}><Icon name="share" /> Share</button>}</>}
-      <Menu title="More" label={<Icon name="more" />}><button onClick={() => setPane('about')}>About and tags</button>{may && <button onClick={() => setPane('history')}><Icon name="history" /> History</button>}{may && nexus.may(at + '/.who') && <button onClick={() => setShare(true)}><Icon name="share" /> Who may</button>}<hr /><button onClick={() => save(String(it.title.one), some.length ? some : all, 'png')}>Save as PNG</button><button onClick={() => save(String(it.title.one), some.length ? some : all, 'svg')}>Save as SVG</button>{me === at.split('/')[0] && <><hr /><button className="bad-text" onClick={() => { if (confirm(`Remove “${it.title.one}” and everything in it?`)) { if (!leave()) go('/' + me); it.drop() } }}>Remove project</button></>}</Menu></Top>
-    {it.draft.one === true && <div className="banner"><span>Suggested from your notes. Only you see it.</span><button className="btn main" onClick={() => keep(at)}>Keep</button><button className="btn bad" onClick={() => { it.drop(); go('/' + me) }}>Discard</button></div>}
-    <div ref={box} className={`board${held.current || tool === 'hand' ? ' grab' : ''}${m?.kind === 'pan' ? ' held' : ''}${!['select', 'hand'].includes(tool) ? ' cross' : ''}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={twice} onContextMenu={e => { if ((e.target as HTMLElement).closest('textarea, input, .ui')) return; e.preventDefault(); setMenu({ x: Math.min(e.clientX, innerWidth - 230), y: Math.min(e.clientY, innerHeight - 380) }) }} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (!may) return; const p = here(e), files = [...e.dataTransfer.files], url = e.dataTransfer.getData('text/uri-list').split('\n')[0]; if (files.length) void drop(at, files, p); else if (url) void place(at, url, p).catch(x => nexus.say(x.message)) }}>
+  return <><Top crumbs={crumbs.map((x, i) => <span key={x.at} style={{ display: 'contents' }}>{i > 0 && <span className="sep">/</span>}{i === crumbs.length - 1 ? <button className="here" style={{ all: 'unset', cursor: 'pointer', color: '#fff', fontWeight: 'bold', overflow: 'hidden', textOverflow: 'ellipsis' }} title="About this" onClick={() => project ? setPane(pane === 'about' ? undefined : 'about') : fly(landing())}>{x.name}</button> : <Go to={'/' + x.at}>{x.name}</Go>}</span>)}>
+      {people.slice(0, 5).map(p => <span key={p.id} title={p.name}>{p.who ? <Avatar src={picture(nexus.graph.at(p.who + '/avatar').one?.value, p.who + '/avatar')} name={p.name} size={24} /> : null}</span>)}{me && project && at.split('/')[0] !== me && <span className="hide"><Follow at={at} /></span>}
+      {may && !person && <><Access at={at} open={nexus.may(at + '/.who') ? () => setShare(true) : undefined} word={false} />{nexus.may(at + '/.who') && <button className="btn hide" onClick={() => setShare(true)}><Icon name="share" /> Share</button>}</>}
+      {project && <Menu title="More" label={<Icon name="more" />}><button onClick={() => setPane('about')}>About and tags</button>{may && <button onClick={() => setPane('history')}><Icon name="history" /> History</button>}{may && nexus.may(at + '/.who') && <button onClick={() => setShare(true)}><Icon name="share" /> Who may</button>}<hr /><button onClick={() => save(name, some.length ? some : all, 'png')}>Save as PNG</button><button onClick={() => save(name, some.length ? some : all, 'svg')}>Save as SVG</button>{me === at.split('/')[0] && <><hr /><button className="bad-text" onClick={() => { if (confirm(`Remove “${it.title.one}” and everything in it?`)) { const p = ray(at); leave(true); p.drop() } }}>Remove project</button></>}</Menu>}</Top>
+    <Places all={all} at={at} me={me} z={c} size={size} to={v => fly(Array.isArray(v) ? look(around(v)!, 1.1) : v ? read(v) : look(around(all) ?? edge, at ? 1 : 0.13))} />
+    {it.draft.one === true && <div className="banner"><span>Suggested from your notes. Only you see it.</span><button className="btn main" onClick={() => keep(at)}>Keep</button><button className="btn bad" onClick={() => { const p = ray(at); leave(true); p.drop() }}>Discard</button></div>}
+    <div ref={box} className={`board${held.current || tool === 'hand' ? ' grab' : ''}${m?.kind === 'pan' ? ' held' : ''}${!['select', 'hand'].includes(tool) ? ' cross' : ''}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={twice} onDragStart={e => e.preventDefault()} onContextMenu={e => { if ((e.target as HTMLElement).closest('textarea, input, .ui, .veil')) return; e.preventDefault(); setMenu({ x: Math.min(e.clientX, innerWidth - 230), y: Math.min(e.clientY, innerHeight - 380) }) }} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (!may) return; const p = here(e), files = [...e.dataTransfer.files], url = e.dataTransfer.getData('text/uri-list').split('\n')[0]; if (files.length) void drop(at, files, p); else if (url) void place(at, url, p).catch(x => nexus.say(x.message)) }}>
       <div className="grid" style={{ backgroundImage: 'radial-gradient(rgba(255,255,255,.13) 1px, transparent 1px)', backgroundSize: `${gap}px ${gap}px`, backgroundPosition: `${-c.x * c.z % gap}px ${-c.y * c.z % gap}px` }} />
-      <div className="world" style={{ transform: `scale(${c.z}) translate(${-c.x}px, ${-c.y}px)` }}>
-        <div className="edge" style={{ left: edge.x, top: edge.y, width: edge.w, height: edge.h, borderWidth: 1.5 / c.z }} />
-        <div className={'items' + (tool === 'select' || tool === 'erase' ? '' : ' still')}>{all.map(v => {
+      {lit && <style>{`.dimmed > .item { opacity: .16 } ${[...lit].map(x => `.dimmed > [data-id="${CSS.escape(x)}"]`).join(', ')} { opacity: 1 }`}</style>}
+      <div className="world" style={{ transform: `scale(${c.z}) translate(${-c.x}px, ${-c.y}px)`, ['--node' as any]: Math.min(1.5, Math.max(0.62, Math.sqrt(zoomed))) / c.z }}>
+        {at !== '' && <div className="edge" style={{ left: edge.x, top: edge.y, width: edge.w, height: edge.h, borderWidth: 1.5 / c.z }} />}
+        {lines.length > 0 && <svg className="lines">{lines.map((l, i) => { const a = find(l.from), b = find(l.to); if (!a || !b) return null; const p = centre(a), q = centre(b); return <line key={i} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke={l.color} strokeDasharray={l.dash} /> })}</svg>}
+        <div className={'items' + (lit ? ' dimmed' : '') + (tool === 'select' || tool === 'erase' ? '' : ' still')}>{all.map(v => {
           if (gone.current.has(v.id)) return null
           if (isLine(v)) { const [a, b] = ends(v, find); return touch(seen, bounds(v, find)) ? <Drawn key={v.id} v={v} a={a} b={b} /> : null }
           return touch(seen, v) || v.id === editing ? <Thing key={v.id} v={v} board={at} px={v.w * c.z} editing={editing === v.id} active={active === v.id} done={() => { edit(x => x === v.id ? undefined : x); answered(v.id) }} /> : null })}</div>
@@ -246,40 +315,51 @@ function Inside({ at, open }: { at: string, open?: string }) {
       </div>
       {some.map(v => !isLine(v) && <div key={v.id} className="picked" style={on(v, c)} />)}
       {people.flatMap(p => p.selected.map(id => { const v = byId.get(id); return v && !isLine(v) ? <div key={p.id + id} className="picked" style={{ ...on(v, c), borderColor: hue(p.id) }} /> : null }))}
-      {ring && may && !editing && !lined && m?.kind !== 'move' && !some.every(v => v.locked) && CORNERS.map(k => <div key={k} className="handle-dot" data-corner={k} style={{ left: (ring.x + ring.w * (k.includes('w') ? 0 : k.includes('e') ? 1 : 0.5) - c.x) * c.z, top: (ring.y + ring.h * (k.includes('n') ? 0 : k.includes('s') ? 1 : 0.5) - c.y) * c.z, cursor: k + '-resize', opacity: k.length === 1 ? 0 : 1 }} />)}
+      {ring && may && !editing && !lined && m?.kind !== 'move' && !some.every(v => v.locked) && !some.some(v => v.text === 'page' && v.kind === 'panel') && CORNERS.filter(k => !panelled || k === 'e' || k === 'w').map(k => <div key={k} className="handle-dot" data-corner={k} style={{ left: (ring.x + ring.w * (k.includes('w') ? 0 : k.includes('e') ? 1 : 0.5) - c.x) * c.z, top: (ring.y + ring.h * (k.includes('n') ? 0 : k.includes('s') ? 1 : 0.5) - c.y) * c.z, cursor: k + '-resize', opacity: k.length === 1 ? 0 : 1 }} />)}
       {lined && may && !lined.locked && ends(lined, find).map((p, i) => <div key={i} className="handle-dot end" data-end={i ? 'to' : 'from'} style={{ left: (p.x - c.x) * c.z, top: (p.y - c.y) * c.z }} />)}
       {people.map(p => <div key={p.id} className="cursor" style={{ transform: `translate(${(p.x - c.x) * c.z}px, ${(p.y - c.y) * c.z}px)` }}><svg viewBox="0 0 16 16"><path d="M1 1l13 5-6 2-2 6z" fill={hue(p.id)} /></svg><span style={{ background: hue(p.id) }}>{p.name}</span></div>)}
       {talk.each.where((t: any) => typeof t.x.one === 'number' && typeof t.y.one === 'number').map((t: any) => <button key={t.$.id} className={'pin ui' + (t.resolved.one ? ' done' : '')} aria-label="Comment" style={{ left: (t.x.one - c.x) * c.z, top: (t.y.one - c.y) * c.z }} onClick={() => setComment(comment === t.$.id ? undefined : t.$.id)}>{t.replies.each.count + 1}</button>).values}
       {comment && <Thread at={at} of={comment} close={() => setComment(undefined)} made={setComment} may={mayTalk} place={(() => { const p = typeof comment === 'string' ? { x: talk[comment].x.one ?? 0, y: talk[comment].y.one ?? 0 } : comment; return { left: Math.max(8, Math.min(size.w - 290, (p.x - c.x) * c.z + 32)), top: Math.max(56, Math.min(size.h - 240, (p.y - c.y) * c.z - 24)) } })()} />}
-      {loaded && !all.length && <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', pointerEvents: 'none', textAlign: 'center' }} className="dimmer"><div>{may ? <>An empty Space. Double-click to write, paste a link, or drop files.<br />Zoom into a Space on it to go inside; zoom out to come back.</> : 'Nothing here yet.'}</div></div>}
+      {project && loaded && !all.length && <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', pointerEvents: 'none', textAlign: 'center' }} className="dimmer"><div>{may ? <>An empty Space. Double-click to write, paste a link, or drop files.<br />Zoom into a Space on it to go inside; zoom out to come back.</> : 'Nothing here yet.'}</div></div>}
     </div>
-    {(may || mayTalk) && <div className="tools" role="toolbar" aria-label="Tools">{TOOLS.filter(t => may || t && ['select', 'hand', 'comment'].includes(t[0])).map((t, i) => t ? <button key={t[0]} className={'tool' + (tool === t[0] ? ' on' : '')} title={`${t[2]} (${t[1].toUpperCase()})`} aria-label={t[2]} aria-pressed={tool === t[0]} onClick={() => { setTool(t[0]); if (!['select', 'hand'].includes(t[0])) pick(new Set()) }}><Icon name={t[0]} /></button> : <span key={i} className="gap" />)}
+    {pointed && <div className="about"><b>{pointed.name}</b> <span className="dimmer small">{pointed.kind === 'player' ? pointed.at : `by ${pointed.at.split('/')[0]}`}</span>{pointed.about && <div className="small dim" style={{ marginTop: 5 }}>{pointed.about.slice(0, 180)}</div>}{pointed.tags.length > 0 && <div className="flex wrap" style={{ gap: 4, marginTop: 8 }}>{pointed.tags.map(t => <span key={t} className="tag">{t}</span>)}</div>}</div>}
+    {at === '' && home.map && c.z < 0.3 && <div className="legend">{!home.map.nodes.length ? 'Nobody has shown themselves yet. Log in to be the first.' : lines.length ? [...new Map(lines.map(l => [l.why, l.color]))].map(([why, color]) => <span key={why}><i style={{ color }} />{why}</span>) : 'Closer is more alike. Zoom in on someone to be with them.'}</div>}
+    {(may || mayTalk) && <div className="tools" role="toolbar" aria-label="Tools">{TOOLS.filter(t => !t || project || t[0] !== 'comment').filter(t => may || t && ['select', 'hand', 'comment'].includes(t[0])).map((t, i) => t ? <button key={t[0]} className={'tool' + (tool === t[0] ? ' on' : '')} title={`${t[2]} (${t[1].toUpperCase()})`} aria-label={t[2]} aria-pressed={tool === t[0]} onClick={() => { setTool(t[0]); if (!['select', 'hand'].includes(t[0])) pick(new Set()) }}><Icon name={t[0]} /></button> : <span key={i} className="gap" />)}
       {may && <><span className="gap" /><label className="tool" title="Image or file"><Icon name="image" /><input type="file" multiple hidden onChange={e => { void drop(at, [...e.target.files ?? []], middle()); e.target.value = '' }} /></label><button className="tool" title="Website: show it here" aria-label="Website" onClick={() => { const u = prompt('The address of a website, video, document or Discord message'); if (u) { const url = /^https?:\/\//.test(u) ? u : 'https://' + u; try { void place(at, url, middle()).catch(x => nexus.say(x.message)) } catch { nexus.say('That is not an address') } } }}><Icon name="embed" /></button><button className="tool" title="Something from here: a note, project, person, conversation (I)" aria-label="Insert" onClick={() => setInsert('find')}><Icon name="ref" /></button><button className="tool" title="Something you read" aria-label="Reading" onClick={() => setInsert('reading')}><Icon name="reading" /></button><span className="gap" /><button className="tool" title="Undo (Ctrl Z)" aria-label="Undo" disabled={!nexus.can.undo} onClick={() => nexus.undo()}><Icon name="undo" /></button><button className="tool" title="Redo (Ctrl Shift Z)" aria-label="Redo" disabled={!nexus.can.redo} onClick={() => nexus.redo()}><Icon name="redo" /></button></>}</div>}
-    {may && !pane && !editing && (styled.length > 0 || ['draw', 'line', 'arrow', 'rectangle', 'ellipse', 'diamond', 'text', 'sticky'].includes(tool)) && m?.kind !== 'move' && <Style now={k => styled.length ? styled.every(v => (v as any)[k] === (styled[0] as any)[k]) ? (styled[0] as any)[k] : '' : style[k]} set={restyle} />}
-    <Little all={all} find={find} c={c} size={size} edge={edge} to={p => set({ ...c, x: p.x - size.w / 2 / c.z, y: p.y - size.h / 2 / c.z })}><button className="btn" title="See all of it (Shift 1)" onClick={() => fly(whole(edge))}>{Math.round(c.z * 100)}%</button>{above && <button className="btn" title="Out of this Space (Esc)" onClick={leave}>Out</button>}</Little>
+    {may && !pane && !editing && !panelled && (styled.length > 0 || ['draw', 'line', 'arrow', 'rectangle', 'ellipse', 'diamond', 'text', 'sticky'].includes(tool)) && m?.kind !== 'move' && <Style now={k => styled.length ? styled.every(v => (v as any)[k] === (styled[0] as any)[k]) ? (styled[0] as any)[k] : '' : style[k]} set={restyle} />}
+    <Little all={all} find={find} c={c} size={size} edge={edge} to={p => set({ ...c, x: p.x - size.w / 2 / c.z, y: p.y - size.h / 2 / c.z })}><button className="btn" title="See all of it (Shift 1)" onClick={() => fly(at ? whole(edge) : landing())}>{Math.round(c.z * (at ? 100 : 1000))}%</button>{above !== undefined && <button className="btn" title="Out of this Space (Esc)" onClick={() => leave(true)}>Out</button>}</Little>
     {menu && <div className="pop" style={{ position: 'fixed', left: menu.x, top: menu.y }} onClick={() => setMenu(undefined)}>{some.length ? <>
-      {some.length === 1 && some[0].of && <button onClick={() => some[0].kind === 'space' ? enter(some[0], true) : go(some[0].kind === 'reading' ? `/${some[0].of!.split('/')[0]}/reading` : '/' + some[0].of)}>Open</button>}{some.length === 1 && some[0].kind === 'space' && some[0].of && nexus.may(some[0].of) && <button onClick={() => setName(some[0].of)}>Rename</button>}
+      {some.length === 1 && some[0].of && <button onClick={() => { if (!visit(some[0], true)) go(some[0].kind === 'reading' ? `/${some[0].of!.split('/')[0]}/reading` : '/' + some[0].of) }}>Open</button>}{some.length === 1 && some[0].kind === 'space' && some[0].of && nexus.may(some[0].of) && <button onClick={() => setName(some[0].of)}>Rename</button>}
       {may && <><button onClick={act.double}>Duplicate<kbd>Ctrl D</kbd></button><button onClick={() => order(at, picked, true)}>To the front<kbd>]</kbd></button><button onClick={() => order(at, picked, false)}>To the back<kbd>[</kbd></button>{some.length > 1 && <button onClick={act.group}>{some.every(v => v.group && v.group === some[0].group) ? 'Ungroup' : 'Group'}<kbd>Ctrl G</kbd></button>}<button onClick={act.lock}>{some[0].locked ? 'Unlock' : 'Lock'}</button>
         {some.length > 1 && <div className="seg" style={{ padding: '4px 6px' }}>{[['left', '⇤'], ['centre', '↔'], ['right', '⇥'], ['top', '⤒'], ['middle', '↕'], ['bottom', '⤓'], ['across', '⋯'], ['down', '⋮'], ['grid', '▦']].map(([h, s]) => <button key={h} title={`Align: ${h}`} style={{ padding: '3px 0', textAlign: 'center' }} onClick={() => align(at, some, h)}>{s}</button>)}</div>}
         {some.length === 1 && some[0].kind === 'question' && <><button onClick={() => answered(some[0].id)}>Ask again</button><button onClick={() => change(at, [[some[0].id, { standing: !some[0].standing }]])}>{some[0].standing ? 'Stop keeping it up to date' : 'Keep its answer up to date'}</button></>}</>}
-      <button onClick={() => save(String(it.title.one), some, 'png')}>Save as PNG</button>{may && <><hr /><button className="bad-text" onClick={act.remove}>Remove<kbd>Del</kbd></button></>}</> : <>{may && <button onClick={() => void navigator.clipboard.readText().then(t => { const d = new DataTransfer(); d.setData('text/plain', t); clipboard.current?.(new ClipboardEvent('paste', { clipboardData: d })) }, () => nexus.say('Use Ctrl V to paste'))}>Paste<kbd>Ctrl V</kbd></button>}<button onClick={act.all}>Select all<kbd>Ctrl A</kbd></button><button onClick={() => fly(whole(edge))}>See all of it</button>{mayTalk && <button onClick={() => { const r = box.current!.getBoundingClientRect(); setComment(world({ x: menu.x - r.left, y: menu.y - r.top })) }}>Comment here</button>}</>}</div>}
+      <button onClick={() => save(name, some, 'png')}>Save as PNG</button>{may && <><hr /><button className="bad-text" onClick={act.remove}>Remove<kbd>Del</kbd></button></>}</> : <>{may && <button onClick={() => void navigator.clipboard.readText().then(t => { const d = new DataTransfer(); d.setData('text/plain', t); clipboard.current?.(new ClipboardEvent('paste', { clipboardData: d })) }, () => nexus.say('Use Ctrl V to paste'))}>Paste<kbd>Ctrl V</kbd></button>}<button onClick={act.all}>Select all<kbd>Ctrl A</kbd></button><button onClick={() => fly(whole(edge))}>See all of it</button>{mayTalk && <button onClick={() => { const r = box.current!.getBoundingClientRect(); setComment(world({ x: menu.x - r.left, y: menu.y - r.top })) }}>Comment here</button>}</>}</div>}
     {pane && <aside className="pane"><header><span className="grow">{pane === 'history' ? 'History' : 'About'}</span><button className="btn bare" aria-label="Close" onClick={() => setPane(undefined)}><Icon name="close" /></button></header><div className="in">{pane === 'history' ? <History at={at} /> : <About at={at} may={may} />}</div></aside>}
-    {share && <Share at={at} board close={() => setShare(false)} />}{insert === 'find' && <Insert close={() => setInsert(undefined)} put={f => pick(new Set([put(at, f, middle())]))} />}{insert === 'reading' && me && <AddReading at={me} close={() => setInsert(undefined)} done={r => put(at, r, middle())} />}{naming && <Name at={naming} close={() => setName(undefined)} />}</>
+    {share && <Share at={own(at)} board={project} close={() => setShare(false)} />}{insert === 'find' && <Insert close={() => setInsert(undefined)} put={f => pick(new Set([put(at, f, middle())]))} />}{insert === 'reading' && me && <AddReading at={me} close={() => setInsert(undefined)} done={r => put(at, r, middle())} />}{naming && <Name at={naming} close={() => setName(undefined)} />}</>
 }
 const on = (v: Box, c: Camera) => ({ left: (v.x - c.x) * c.z - 2, top: (v.y - c.y) * c.z - 2, width: v.w * c.z + 4, height: v.h * c.z + 4 })
 const hue = (id: string) => { let h = 0; for (const x of id) h = (h * 31 + x.charCodeAt(0)) % 360; return `hsl(${h} 70% 68%)` }
 /** An end that holds on to something moves with that; one that doesn't, with the line. */
 const shift = (e: View['from'], dx: number, dy: number, _: Map<string, View>) => ({ ...e, x: e.x + dx, y: e.y + dy })
-function trail(at: string) { const parts = at.split('/'), out = [{ at: parts[0], name: parts[0] }]; for (let i = 2; i < parts.length; i += 2) { const x = parts.slice(0, i + 1).join('/'); out.push({ at: x, name: String(nexus.graph.at(x + '/title').one?.value ?? '…') }) } return out }
+function trail(at: string) { if (!at) return []; const parts = at.split('/'), out = [{ at: parts[0], name: parts[0] }]; for (let i = 2; i < parts.length; i += 2) { const x = parts.slice(0, i + 1).join('/'); out.push({ at: x, name: String(nexus.graph.at(x + '/title').one?.value ?? '…') }) } return out }
 
 function Style({ now, set }: { now: (k: string) => string, set: (k: string, x: string) => void }) {
   const Seg = ({ k, all }: { k: string, all: [string, React.ReactNode][] }) => <div className="seg">{all.map(([x, label]) => <button key={x} title={x} className={now(k) === x ? 'on' : ''} onClick={() => set(k, x)}>{label}</button>)}</div>
   const line = (d?: string) => <svg viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.500" strokeLinecap="round"><path d="M2 12h20" strokeDasharray={d} /></svg>, sq = (f: string, o = 1) => <svg viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" fill={f} fillOpacity={o}><rect x="4" y="4" width="16" height="16" rx="2" /></svg>
   return <div className="style"><div className="swatches">{Object.entries(COLORS).map(([k, c]) => <button key={k} className={'swatch' + (now('color') === k ? ' on' : '')} style={{ background: c }} title={k} aria-label={k} onClick={() => set('color', k)} />)}</div><Seg k="size" all={[['s', 'S'], ['m', 'M'], ['l', 'L'], ['xl', 'XL']]} /><Seg k="fill" all={[['none', sq('none')], ['semi', sq('currentColor', .3)], ['solid', sq('currentColor')]]} /><Seg k="dash" all={[['solid', line()], ['dashed', line('6 5')], ['dotted', line('0 5')]]} /></div>
 }
+/** What there is to go to in this Space. */
+function Places({ all, at, me, z, size, to }: { all: View[], at: string, me?: string, z: Camera, size: { w: number, h: number }, to: (v?: View | View[]) => void }) {
+  const v = (id: string) => all.find(v => v.id === id), here = { x: z.x + size.w / 2 / z.z, y: z.y + size.h / 2 / z.z }, projects = all.filter(v => v.id.startsWith('p-') || v.id === 'new' || (v.kind === 'space' && v.of?.startsWith(at + '/projects/')))
+  const list: [string, string, View | View[] | undefined, (() => void)?][] = at === '' ? [['space', 'Everyone', []], ...me ? [['group', 'You', v(me), () => go('/' + me)] as any] : [], ['reading', 'Reading', v('everyone')], ['chat', 'Discord', v('discord')]]
+    : isPlayer(at) ? [['group', 'About', v('about')], ['space', 'Projects', projects.length ? projects : undefined], ['reading', 'Reading', v('reading')], ['import', 'Import', v('import')], ['settings', 'Settings', v('settings')]]
+    : isVault(at) ? [['space', 'All notes', []], ['import', 'About this import', v('info')]] : []
+  if (!list.length) return null
+  return <nav className="places ui" aria-label="Places here">{list.map(([icon, label, what, f]) => what && <button key={label} className={!Array.isArray(what) && within(what, here) && what.w * z.z > size.w * 0.3 ? 'on' : ''} onClick={() => f ? f() : to(Array.isArray(what) && !what.length ? undefined : what)}><Icon name={icon} />{label}</button>)}</nav>
+}
 function Little({ all, find, c, size, edge, to, children }: { all: View[], find: (id: string) => View | undefined, c: Camera, size: { w: number, h: number }, edge: Box, to: (p: Point) => void, children: React.ReactNode }) {
   const ref = useRef<HTMLCanvasElement>(null), W = 170, H = 110, b = around([edge, { x: c.x, y: c.y, w: size.w / c.z, h: size.h / c.z }])!, s = Math.min(W / b.w, H / b.h), ox = (W - b.w * s) / 2 - b.x * s, oy = (H - b.h * s) / 2 - b.y * s
-  useEffect(() => { const x = ref.current!.getContext('2d')!; x.setTransform(2, 0, 0, 2, 0, 0); x.clearRect(0, 0, W, H); for (const v of all) { const q = bounds(v, find); x.fillStyle = v.kind === 'space' ? '#18A8BA' : COLORS[v.color] + (v.kind === 'frame' ? '22' : '99'); x.fillRect(q.x * s + ox, q.y * s + oy, Math.max(1, q.w * s), Math.max(1, isLine(v) ? 1 : q.h * s)) } x.strokeStyle = '#fff'; x.strokeRect(c.x * s + ox, c.y * s + oy, size.w / c.z * s, size.h / c.z * s) })
+  useEffect(() => { const x = ref.current!.getContext('2d')!; x.setTransform(2, 0, 0, 2, 0, 0); x.clearRect(0, 0, W, H); for (const v of all) { if (v.text === 'logo' && v.kind === 'panel') continue; const q = bounds(v, find); x.fillStyle = v.kind === 'space' ? '#18A8BA' : COLORS[v.color] + (v.kind === 'frame' ? '22' : '99'); x.fillRect(q.x * s + ox, q.y * s + oy, Math.max(1, q.w * s), Math.max(1, isLine(v) ? 1 : q.h * s)) } x.strokeStyle = '#fff'; x.strokeRect(c.x * s + ox, c.y * s + oy, size.w / c.z * s, size.h / c.z * s) })
   const jump = (e: Pointing) => { if (!e.buttons) return; const r = ref.current!.getBoundingClientRect(); to({ x: (e.clientX - r.left - ox) / s, y: (e.clientY - r.top - oy) / s }) }
   return <div className="zoom"><canvas ref={ref} width={W * 2} height={H * 2} style={{ width: W, height: H }} aria-label="All of it, small" onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); jump(e) }} onPointerMove={jump} /><div style={{ display: 'flex', flexDirection: 'column-reverse', gap: 6 }}>{children}</div></div>
 }

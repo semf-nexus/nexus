@@ -81,15 +81,17 @@ export class Connection {
       this.send({ answer: id, value: await programs[run]({ at, caller: this.caller }, args ?? {}) ?? null })
     } catch (e) { this.send({ answer: id, error: (e as Error).message }) }
   }
+  /** A person's place is there for whoever sees them. */
+  private sees(at: string) { return allows(store.graph, this.caller, at) || (!at.includes('/') && allows(store.graph, this.caller, at + '/name')) }
   private present({ at, x, y, selected }: any) {
-    if (!allows(store.graph, this.caller, at)) return
+    if (!this.sees(at)) return
     if (this.presence && this.presence.at !== at) this.tell(this.presence.at, { presence: { id: this.id, gone: true } })
     this.presence = { at }
     const me = this.session.player
     this.tell(at, { presence: { id: this.id, at, who: me ?? '', name: me ? store.graph.at(me + '/name').one?.value ?? me : 'A visitor', x: Number(x), y: Number(y), selected: Array.isArray(selected) ? selected.slice(0, 50).map(String) : [] } })
   }
   private tell(at: string, message: object) {
-    for (const c of connections) if (c !== this && c.watches.has(at) && allows(store.graph, c.caller, at)) c.send(message)
+    for (const c of connections) if (c !== this && c.watches.has(at) && c.sees(at)) c.send(message)
   }
 }
 

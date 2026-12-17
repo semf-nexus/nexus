@@ -40,7 +40,9 @@ it.tags.all                 // all of them
 - `ray/` the graph: `Many` (none, one, or many of something), `Location`, `Graph`, `Access`, `Ray`. Runs the same on both sides. This is the part to replace by Ray.
 - `nexus/` what is kept where, and reading notes.
 - `server/` `Store` keeps the graph in SQLite, `Connection` checks every change and who may see it, `Auth` logs in. `programs/` follow the graph and do things: search, imports, boards, reading, Discord.
-- `components/`, `app/` the pages. Static: the server sends files and the graph, never html it made.
+- `components/`, `app/` the canvas. Static: the server sends files and the graph, never html it made.
+
+**There are no pages, only one canvas.** An address is a place on it. Outermost is everyone; zoomed into `@ada` is their place, with their projects, what they read, and (for them alone) importing and settings; in there a project, and whatever Spaces are in that. `components/Board.tsx` draws all of them alike. What isn't drawn by someone has a place of its own accord (`components/board/spaces.ts`), until it is moved. A control or a setting is a panel on the canvas: add it to `PANELS` in `components/board/Panel.tsx`, and give it a place.
 
 **Who may.** As in Ray's `Access`, the only thing said is who: `x/.who` may read, `x/=/.who` may change, `x/&=/.who` may add. What is said nearest counts. Names are `@ada`, `@public`, `@semf`, `@semf.<role>`, `@semf.discord`, and `#<hash>` for whoever holds a link. Only the owner can change who may. Search, answers and suggestions use only what whoever sees them may read.
 

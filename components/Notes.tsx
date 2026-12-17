@@ -71,7 +71,7 @@ export async function bring(me: string, kind: string, title: string, some: Found
 export function Import({ at }: { at: string }) {
   const [kind, setKind] = useState('obsidian'), [source, setSource] = useState(''), [token, setToken] = useState(''), [boards, setBoards] = useState(true), [busy, setBusy] = useState(''), [over, setOver] = useState(false), input = useRef<HTMLInputElement>(null), k = KINDS[kind]
   useRay(at + '/notes', 2)
-  const done = () => go(`/${at}/notes`), fail = (e: Error) => { nexus.say(e.message); setBusy('') }
+  const done = (x: { at: string } | string) => { setBusy(''); go('/' + (typeof x === 'string' ? x : x.at)) }, fail = (e: Error) => { nexus.say(e.message); setBusy('') }
   const start = (found: Found[], as = kind) => {
     const tops = new Set(found.map(f => f.path.split('/')[0])), folder = tops.size === 1 && found.some(f => f.path.includes('/')) ? [...tops][0] : found.length === 1 ? found[0].path.replace(/\.\w+$/, '') : 'Files', strip = found.every(f => f.path.startsWith(folder + '/'))
     setBusy('Reading…'); bring(at, as === 'obsidian' ? 'obsidian' : 'files', folder, strip ? found.map(f => ({ ...f, path: f.path.slice(folder.length + 1) })) : found, boards, (n, of) => setBusy(`${n} of ${of}`)).then(done, fail)
@@ -91,23 +91,21 @@ export function Import({ at }: { at: string }) {
     </form></div>
 }
 const DOING: Record<string, string> = { uploading: 'Reading…', importing: 'Importing…', linking: 'Linking notes…', thinking: 'Making boards…', failed: 'Failed', done: '' }
-export function Imports({ at }: { at: string }) {
-  const all = useRay(at + '/notes', 2).each.where((x: any) => x.kind.one), [share, setShare] = useState<string>()
-  return <><div className="flex" style={{ marginBottom: 12 }}><Go to={`/${at}/import`} className="btn main"><Icon name="import" /> Import</Go></div>{all.none ? <div className="none">Nothing imported yet.</div> : <div className="table">{all.map((x: any) => <Go key={x.$.id} to={'/' + x.$.at} className="line"><Icon18 name="note" /><span className="grow"><span className="name">{x.title.one ?? KINDS[x.kind.one]?.name}</span><span className="small dimmer" style={{ display: 'block' }}>{KINDS[x.kind.one]?.name} · {x.error.one ? <span className="bad-text">{x.error.one}</span> : DOING[x.status.one] || `${x.count.one ?? 0} notes`}{x.status.one === 'done' && x.synced.one && ` · ${ago(x.synced.one)}`}</span></span><Access at={x.$.at} open={() => setShare(x.$.at)} /></Go>).values}</div>}{share && <Share at={share} close={() => setShare(undefined)} />}</>
-}
 const Icon18 = ({ name }: { name: string }) => <span style={{ width: 18, display: 'grid' }} className="dim"><Icon name={name} /></span>
 
-export function ImportPage({ at }: { at: string }) {
-  const it = useRay<ImportShape>(at, 3), own = nexus.may(at), [find, set] = useState(''), [share, setShare] = useState(false), [count, setCount] = useState(200), status = it.status.one ?? ''
+/** What an import is, beside its notes. */
+export function ImportInfo({ at }: { at: string }) {
+  const it = useRay<ImportShape>(at, 3), own = nexus.may(at), [find, set] = useState(''), [share, setShare] = useState(false), status = it.status.one ?? ''
   const all = it.pages.each.where(p => p.title.one && !/\.(png|jpe?g|gif|webp|svg|pdf)$/i.test(String(p.path.one)) && (!find || `${p.title.one} ${p.path.one} ${[...p.tags.all].join(' ')}`.toLowerCase().includes(find.toLowerCase()))).by(p => String(p.path.one ?? p.title.one).toLowerCase())
   const busy = !!DOING[status] && status !== 'failed'
-  return <div className="page"><Edit value={it.title.one ?? ''} set={x => x && it.title.set(x)} may={own}><h1>{it.title.one}</h1></Edit>
+  return <><Edit value={it.title.one ?? ''} set={x => x && it.title.set(x)} may={own}><h1>{it.title.one}</h1></Edit>
     <div className="flex wrap dim small">{KINDS[it.kind.one ?? '']?.name}{safe(it.url.one) && <a className="link" href={safe(it.url.one)} target="_blank" rel="noopener noreferrer">{it.url.one}</a>}<span>{it.error.one ? <span className="bad-text">{it.error.one}</span> : DOING[status] || `${all.count} notes`}</span><Access at={at} open={own ? () => setShare(true) : undefined} /></div>
-    {own && <div className="flex wrap" style={{ margin: '16px 0' }}><input className="field grow" placeholder="Find a note" value={find} onChange={e => set(e.target.value)} />{!['obsidian', 'files'].includes(it.kind.one ?? '') && <button className="btn" disabled={busy} onClick={() => nexus.run(at, 'indexed', {}).catch(e => nexus.say(e.message))}>Look again</button>}
+    <input className="field" style={{ margin: '14px 0 0' }} placeholder="Find a note" value={find} onChange={e => set(e.target.value)} />
+    {find && <div className="table" style={{ marginTop: 8 }}>{all.first(12).map(p => <Go key={p.$.id} to={pageUrl(p.$.at)} className="line"><span className="grow"><span className="name">{p.title.one}</span><span className="small dimmer cut" style={{ display: 'block' }}>{p.path.one}</span></span></Go>).values}</div>}
+    {own && <div className="flex wrap" style={{ margin: '12px 0 0' }}>{!['obsidian', 'files'].includes(it.kind.one ?? '') && <button className="btn" disabled={busy} onClick={() => nexus.run(at, 'indexed', {}).catch(e => nexus.say(e.message))}>Look again</button>}
       <button className="btn" disabled={busy} onClick={() => { it.status.set('thinking'); nexus.run(at, 'boards', {}).then(x => { it.status.set('done'); nexus.say(`${x.count} boards suggested`); go('/' + at.split('/')[0]) }, e => { it.status.set('done'); nexus.say(e.message) }) }}>Suggest boards</button>
-      <button className="btn bad" onClick={() => { if (confirm('Remove this import and all its notes? What is on your boards from it goes too.')) { it.drop(); go(`/${at.split('/')[0]}/notes`) } }}>Remove</button></div>}
-    <div className="table">{all.first(count).map(p => <Go key={p.$.id} to={pageUrl(p.$.at)} className="line"><span className="grow"><span className="name">{p.title.one}</span><span className="small dimmer cut" style={{ display: 'block' }}>{p.path.one}</span></span><span className="flex hide" style={{ gap: 4 }}>{p.tags.all.distinct.first(3).map(t => <span key={t} className="tag">{t}</span>).values}</span></Go>).values}</div>
-    {all.count > count && <button className="btn" style={{ marginTop: 12 }} onClick={() => setCount(count + 400)}>More</button>}{share && <Share at={at} close={() => setShare(false)} />}</div>
+      <button className="btn bad" onClick={() => { if (confirm('Remove this import and all its notes? What is on your boards from it goes too.')) { go('/' + at.split('/')[0]); it.drop() } }}>Remove</button></div>}
+    {share && <Share at={at} close={() => setShare(false)} />}</>
 }
 /** Links between notes, by the names they use for each other. */
 export function useResolve(at: string): Resolve {
@@ -121,14 +119,14 @@ export function useResolve(at: string): Resolve {
 }
 export function NotePage({ at }: { at: string }) {
   const it = useRay<Note>(at, 2), may = nexus.may(at), resolve = useResolve(at), loaded = useLoaded(at), [edit, set] = useState<string>(), [share, setShare] = useState(false), back = useRun(at, 'backlinks', {}), texts = [...new Set(it.content.text.all.values)]
-  if (loaded && !it.title.one) return <div className="page"><h1>Nothing you can see</h1><p className="dim">It isn't there, or isn't shared with you.</p></div>
-  return <div className="page" style={{ maxWidth: 820 }}><Edit value={it.title.one ?? ''} set={x => x && it.title.set(x)} may={may}><h1>{it.title.one}</h1></Edit>
+  if (loaded && !it.title.one) return <p className="dim">A note you can't see.</p>
+  return <><Edit value={it.title.one ?? ''} set={x => x && it.title.set(x)} may={may}><h1>{it.title.one}</h1></Edit>
     <div className="flex wrap small dim"><Go to={'/' + at.split('/').slice(0, 3).join('/')}>{it.path.one}</Go>{safe(it.url.one) && <a className="link" href={safe(it.url.one)} target="_blank" rel="noopener noreferrer">original</a>}<Access at={at} open={may ? () => setShare(true) : undefined} /><span className="right">{may && (edit === undefined ? <button className="btn" onClick={() => set(it.content.text.one ?? '')}>Edit</button> : <><button className="btn main" onClick={() => { it.content.text.set(edit); set(undefined) }}>Save</button> <button className="btn" onClick={() => set(undefined)}>Cancel</button></>)}</span></div>
     <div style={{ margin: '14px 0 24px' }}><Tags at={at} may={may} /></div>
     {edit !== undefined ? <textarea className="editor" autoFocus value={edit} onChange={e => set(e.target.value)} /> : <>{texts.length > 1 && <p className="small link">{texts.length} versions were written at the same time. Both are here: edit to make them one.</p>}{texts.map((t, i) => <div key={i} style={i ? { borderTop: '1px dashed var(--teal)', marginTop: 20, paddingTop: 20 } : undefined}><Markdown text={untitled(t, it.title.one)} resolve={resolve} /></div>)}</>}
-    {back.value && back.value.length > 0 && <><h2>Points here</h2><div className="table">{back.value.map(b => <Go key={b.at} to={'/' + b.at} className="line"><Icon18 name={b.kind === 'project' ? 'space' : 'note'} /><span className="name">{b.title}</span></Go>)}</div></>}{share && <Share at={at} close={() => setShare(false)} />}</div>
+    {back.value && back.value.length > 0 && <><h2>Points here</h2><div className="table">{back.value.map(b => <Go key={b.at} to={'/' + b.at} className="line"><Icon18 name={b.kind === 'project' ? 'space' : 'note'} /><span className="name">{b.title}</span></Go>)}</div></>}{share && <Share at={at} close={() => setShare(false)} />}</>
 }
 export function ChannelPage({ at, from }: { at: string, from?: string }) {
   const [start, set] = useState(from), { value, error } = useRun(at, 'chat', { from: start, count: 60 })
-  return <div className="page" style={{ maxWidth: 820 }}>{error ? <><h1>Not shown</h1><p className="dim">{error}</p></> : value && <div style={{ borderRadius: 8, overflow: 'hidden', border: '1px solid var(--line)' }}><Messages name={value.name} messages={value.messages} /></div>}{value?.last && <div className="flex" style={{ marginTop: 10 }}><button className="btn" onClick={() => set(value.last)}>Later</button><button className="btn" onClick={() => set(undefined)}>Latest</button></div>}</div>
+  return <>{error ? <p className="dim">{error}</p> : value && <div style={{ borderRadius: 8, overflow: 'hidden', border: '1px solid var(--line)' }}><Messages name={value.name} messages={value.messages} /></div>}{value?.last && <div className="flex" style={{ marginTop: 10 }}><button className="btn" onClick={() => set(value.last)}>Later</button><button className="btn" onClick={() => set(undefined)}>Latest</button></div>}</>
 }

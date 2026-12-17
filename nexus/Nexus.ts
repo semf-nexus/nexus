@@ -32,7 +32,7 @@ export type Project = {
   reading: Ref
 }
 
-export const KINDS = ['note', 'text', 'sticky', 'rectangle', 'ellipse', 'diamond', 'frame', 'draw', 'line', 'arrow', 'image', 'embed', 'space', 'ref', 'reading', 'chat', 'question'] as const
+export const KINDS = ['note', 'text', 'sticky', 'rectangle', 'ellipse', 'diamond', 'frame', 'draw', 'line', 'arrow', 'image', 'embed', 'space', 'ref', 'reading', 'chat', 'question', 'panel'] as const
 export type Kind = typeof KINDS[number]
 export type Item = {
   kind: Kind

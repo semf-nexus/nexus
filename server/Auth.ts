@@ -164,6 +164,7 @@ export const session = {
     player.name.set(String(a.name || s.pending.name).slice(0, 100))
     if (s.pending.avatar) player.avatar.set(s.pending.avatar)
     for (const field of ['handle', 'name', 'avatar', 'about', 'sites']) player[field]['.who'].set(see(a.see))
+    player.items['.who'].set(see(a.see))
     for (const field of ['reading', 'follows']) player[field]['.who'].set(see(a.reading))
     link(me, s.pending.provider, s.pending)
     s.player = me; s.pending = undefined; s.save()

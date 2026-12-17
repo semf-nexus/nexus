@@ -195,7 +195,14 @@ export async function upload(at: string, file: File | Blob, name = 'name' in fil
 // ---- Where this page is ----
 const listeners = new Set<() => void>()
 if (typeof window !== 'undefined') addEventListener('popstate', () => listeners.forEach(f => f()))
-export function go(to: string, replace = false) { history[replace ? 'replaceState' : 'pushState'](null, '', to); listeners.forEach(f => f()) }
+/** Whoever draws the canvas flies there, if it can; asking is done over wherever one is. */
+export const travel: { to?: (path: string) => boolean, ask?: (text: string) => void } = {}
+export function go(to: string, replace = false) {
+  if (!replace && to.startsWith('/search') && travel.ask) return travel.ask(new URL(to, 'http://x').searchParams.get('q') ?? '')
+  if (!replace && travel.to?.(to)) return
+  step(to, replace)
+}
+export function step(to: string, replace = false) { history[replace ? 'replaceState' : 'pushState'](null, '', to); listeners.forEach(f => f()) }
 export const usePath = () => useSyncExternalStore(f => { listeners.add(f); return () => { listeners.delete(f) } }, () => location.pathname + location.search, () => '')
 /** Only addresses a browser may safely open. */
 export const safe = (x: unknown) => { if (typeof x !== 'string') return undefined; if (/^\/(?![\/\\])/.test(x)) return x; try { const u = new URL(x); return ['https:', 'http:', 'mailto:'].includes(u.protocol) ? u.href : undefined } catch { return undefined } }

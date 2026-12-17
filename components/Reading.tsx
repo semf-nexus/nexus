@@ -46,15 +46,15 @@ export function AddReading({ at, close, done }: { at: string, close: () => void,
 }
 
 /** Who read what: things by how many read them, and the people against each other. */
-export function ReadingPage() {
+export function Everyone() {
   const { value } = useRun('@public', 'readers', {}), me = useMe(), [only, set] = useState<string>(); useVersion('~me')
   const people = new Map<string, { name: string, works: Set<string> }>()
   for (const w of value ?? []) for (const r of w.readers) { const p = people.get(r.who) ?? { name: r.name, works: new Set<string>() }; p.works.add(w.work); people.set(r.who, p) }
   const mine = me ? people.get(me)?.works : undefined, ordered = [...people].sort((a, b) => (b[0] === me ? 1e3 : mine ? b[1].works.intersection(mine).size : 0) - (a[0] === me ? 1e3 : mine ? a[1].works.intersection(mine).size : 0) || b[1].works.size - a[1].works.size).slice(0, 14)
   const shown = (value ?? []).filter(w => !only || w.readers.some(r => r.who === only))
-  return <div className="page"><h1>What everyone reads</h1><p className="dim">{mine ? 'People who share the most with you come first. Choose someone to see only what they read.' : 'Choose someone to see only what they read.'}</p>
+  return <><h1>What everyone reads</h1><p className="dim">{mine ? 'People who share the most with you come first. Choose someone to see only what they read.' : 'Choose someone to see only what they read.'}</p>
     <div className="flex wrap" style={{ margin: '16px 0' }}>{ordered.map(([at, p]) => <button key={at} className={'btn' + (only === at ? ' on' : '')} onClick={() => set(only === at ? undefined : at)}>{p.name} <span className="dimmer">{mine && at !== me ? `${p.works.intersection(mine).size} shared` : p.works.size}</span></button>)}</div>
     {value && !value.length && <div className="none">Nobody shares what they read with you yet.{me && <> <Go className="link" to={`/${me}/reading`}>Add yours</Go></>}</div>}
     <div className="table">{shown.map(w => <div key={w.work} className="line" style={{ alignItems: 'flex-start' }}><Cover src={w.image} title={w.title} /><div className="grow"><div><span className="name">{w.title}</span> <span className="dim small">{w.by}</span> {safe(w.wikipedia) && <a className="tag" href={safe(w.wikipedia)} target="_blank" rel="noopener noreferrer">Wikipedia</a>}</div>
-      {w.readers.map(r => <div key={r.reading} style={{ marginTop: 8 }}><div className="flex"><span style={{ width: 170 }} className="cut"><Who at={r.who} /></span><div className="bar" style={{ width: 130 }}><i style={{ width: part(r.at, r.of, r.status) * 100 + '%' }} /></div><span className="small dimmer">{STATUS[r.status]} {r.status === 'reading' && far(r.at, r.of)}</span></div>{r.thoughts && <div className="small dim" style={{ margin: '3px 0 0 26px' }}>{r.thoughts}</div>}</div>)}</div></div>)}</div></div>
+      {w.readers.map(r => <div key={r.reading} style={{ marginTop: 8 }}><div className="flex"><span style={{ width: 170 }} className="cut"><Who at={r.who} /></span><div className="bar" style={{ width: 130 }}><i style={{ width: part(r.at, r.of, r.status) * 100 + '%' }} /></div><span className="small dimmer">{STATUS[r.status]} {r.status === 'reading' && far(r.at, r.of)}</span></div>{r.thoughts && <div className="small dim" style={{ margin: '3px 0 0 26px' }}>{r.thoughts}</div>}</div>)}</div></div>)}</div></>
 }

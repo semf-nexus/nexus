@@ -1,5 +1,6 @@
 import type { Graph } from '../../ray/Graph.ts'
 import { isRef, type Ref } from '../../ray/Ray.ts'
+import { derived, dress } from './spaces.ts'
 import { KINDS, type Answer, type End, type File, type Kind, type Preview } from '../../nexus/Nexus.ts'
 
 export type Box = { x: number, y: number, w: number, h: number }
@@ -27,7 +28,15 @@ export function view(graph: Graph, at: string): View {
     url: str(one('url')), file: one('file'), preview: one('preview') && typeof one('preview') === 'object' ? one('preview') : undefined, answer: one('answer') && Array.isArray(one('answer').sources) ? one('answer') : undefined, standing: one('standing') === true, made: graph.at(at + '/kind').one?.who === '@nexus' }
   all.set(at, { version, view: v }); return v
 }
-export const views = (graph: Graph, board: string) => graph.children(board + '/items').filter(id => graph.has(`${board}/items/${id}/kind`)).map(id => view(graph, `${board}/items/${id}`))
+/** Everything in a Space: what was put there, and what is there of its own accord and wasn't moved. */
+export function views(graph: Graph, board: string): View[] {
+  let put = board ? graph.children(board + '/items').filter(id => graph.has(`${board}/items/${id}/kind`)).map(id => view(graph, `${board}/items/${id}`)) : []
+  const own = derived(graph, board); if (!own.length) return put.map(dress)
+  // On a person's own place, what one can't see isn't shown as missing.
+  put = put.filter(v => v.kind !== 'space' || !v.of?.startsWith(board + '/') || graph.has(v.of + '/title'))
+  const ids = new Set(put.map(v => v.id)), shown = new Set(put.map(v => v.kind === 'space' ? v.of : undefined))
+  return [...put, ...own.filter(v => !ids.has(v.id) && !(v.kind === 'space' && shown.has(v.of)))].map(dress)
+}
 export const isLine = (v: View) => v.kind === 'line' || v.kind === 'arrow'
 export const centre = (b: Box): Point => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 })
 export const within = (b: Box, p: Point) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h
