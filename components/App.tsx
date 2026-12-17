@@ -44,7 +44,7 @@ export function Top({ crumbs, children }: { crumbs?: React.ReactNode, children?:
 }
 function Me({ me }: { me: string }) {
   const it = useRay(me, 1), inbox = useRay(me + '/inbox', 2), all = inbox.each.by((n: any) => -(n.when.one ?? 0)), fresh = all.where((n: any) => n.seen.one !== true)
-  const seen = () => nexus.commit(...fresh.values.map((n: any) => nexus.graph.set(n.$.at + '/seen', true)))
+  const seen = () => nexus.quietly(...fresh.values.map((n: any) => nexus.graph.set(n.$.at + '/seen', true)))
   return <><Menu title={`${fresh.count} new`} label={<span style={{ position: 'relative', display: 'grid' }}><Icon name="bell" />{fresh.count > 0 && <span className="dot">{Math.min(fresh.count, 99)}</span>}</span>}>
     <div style={{ width: 320, maxHeight: '60vh', overflow: 'auto' }}>{all.none && <div style={{ padding: 14 }} className="dimmer small">Follow people and projects, and what they do shows here.</div>}{all.first(60).map((n: any) => <Go key={n.$.id} to={'/' + (n.of.one?.['@'] ?? me)}><span className="grow" style={{ whiteSpace: 'normal' }}>{n.seen.one !== true && <span className="link">● </span>}{n.text.one}<span className="dimmer small"> {ago(n.when.one ?? 0)}</span></span></Go>).values}</div>
     {fresh.count > 0 && <><hr /><button onClick={seen}>Mark all as seen</button></>}</Menu>

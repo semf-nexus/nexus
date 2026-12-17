@@ -105,8 +105,11 @@ class Client implements Instance {
   // ---- Writing ----
   private done: Inverse[][] = []
   private undone: Inverse[][] = []
+  private together = false
   commit(...commits: Commit[]) { this.step(commits) }
-  step(commits: Commit[], record: 'new' | 'undo' | 'redo' = 'new') {
+  /** Nothing someone did by hand, so nothing to take back: bringing notes in, having seen something. */
+  quietly(...commits: Commit[]) { this.step(commits, 'none') }
+  step(commits: Commit[], record: 'new' | 'undo' | 'redo' | 'none' = 'new') {
     if (!commits.length) return
     const refused = commits.find(c => !mayCommit(this.graph, this.caller, c))
     if (refused) return this.say(this.me ? 'You can\'t change this' : 'Log in to change things')
@@ -117,17 +120,26 @@ class Client implements Instance {
       if (!by.has(commit.at) && commit.add?.length) inverse.push({ at: commit.at, add: [], remove: commit.add.map(x => x.id) })
       this.sent.set(commit.id, { commit, inverse }); return inverse
     })
-    if (commits.some(c => /\/(items|comments)\//.test(c.at))) { (record === 'undo' ? this.undone : this.done).push(inverses); if (record === 'new') this.undone = [] }
+    // Who may see something is never changed back by accident: that is only undone along with what it was part of.
+    if (record !== 'none' && (record !== 'new' || commits.some(c => !/\/(\.who|links|secret)(\/|$)/.test(c.at)))) {
+      if (record === 'new') {
+        // What happens at once was one thing to whoever did it.
+        if (this.together) this.done.at(-1)!.push(...inverses); else { this.done.push(inverses); this.together = true; setTimeout(() => { this.together = false }) }
+        this.undone = []; if (this.done.length > 300) this.done.shift()
+      } else (record === 'undo' ? this.undone : this.done).push(inverses)
+    }
     for (let i = 0; i < commits.length; i += 2000) if (this.socket?.readyState === 1) this.send({ commits: commits.slice(i, i + 2000) })
     this.tell('state')
   }
   private back(inverse: Inverse) { for (const { at, add, remove } of inverse) this.graph.apply({ id: uuid(), at, remove, add: add.map(value => ({ id: uuid(), value })), who: this.me }) }
   private turn(from: Inverse[][], as: 'undo' | 'redo') {
-    const last = from.pop()
+    const last = from.pop(); this.together = false
     if (last) this.step(last.flat().reverse().map(x => ({ id: uuid(), at: x.at, remove: x.remove, add: x.add.map(value => ({ id: uuid(), value })) })), as)
+    return last?.flat()[0]?.at
   }
-  undo() { this.turn(this.done, 'undo') }
-  redo() { this.turn(this.undone, 'redo') }
+  /** Gives where it was. */
+  undo() { return this.turn(this.done, 'undo') }
+  redo() { return this.turn(this.undone, 'redo') }
   get can() { return { undo: this.done.length > 0, redo: this.undone.length > 0 } }
 
   // ---- Executing ----
