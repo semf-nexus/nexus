@@ -9,7 +9,7 @@ import { valid } from '../ray/Location.ts'
 import type { File } from '../nexus/Nexus.ts'
 import { typeOf } from '../nexus/files.ts'
 import { zip } from './zip.ts'
-import { page as page_ } from './programs/files.ts'
+import { page as page_, piece } from './programs/files.ts'
 import { config, exposed, log } from './config.ts'
 import { store } from './programs.ts'
 import { sessionOf, open, login, forget } from './Auth.ts'
@@ -63,7 +63,7 @@ async function file(request: IncomingMessage, response: ServerResponse, url: URL
   response.setHeader('cache-control', 'private, no-cache')
   // One page of it, as a picture.
   const n = Number(url.searchParams.get('page'))
-  if (n) { const at = type === 'application/pdf' ? await page_(String(value.file), n, Number(url.searchParams.get('w')) || 1000) : undefined; if (!at) return end(response, 404); response.setHeader('cache-control', 'private, max-age=86400'); response.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': statSync(at).size }); return void createReadStream(at).pipe(response) }
+  if (n) { const q = (k: string) => Number(url.searchParams.get(k)), at = type !== 'application/pdf' ? undefined : url.searchParams.has('x') ? await piece(String(value.file), n, q('w'), q('x'), q('y')) : await page_(String(value.file), n, q('w') || 1000); if (!at) return end(response, 404); response.setHeader('cache-control', 'private, max-age=86400'); response.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': statSync(at).size }); return void createReadStream(at).pipe(response) }
   response.setHeader('etag', tag)
   if (request.headers['if-none-match'] === tag) { response.writeHead(304).end(); return }
   response.setHeader('accept-ranges', 'bytes')

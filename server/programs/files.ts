@@ -1,7 +1,7 @@
 // What is in files: their words, so that they are found and sorted like anything written here, how many pages they have and
 // what those look like. Read once for every file, wherever it lies; what is read is kept below it.
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { Worker } from 'node:worker_threads'
@@ -28,6 +28,21 @@ export async function page(hash: string, n: number, wide: number): Promise<strin
     if (existsSync(to)) return to
     mkdirSync(folder, { recursive: true }); const half = join(folder, '~' + name)
     try { await run('pdftoppm', ['-jpeg', '-jpegopt', 'quality=86', '-f', String(Math.floor(n)), '-l', String(Math.floor(n)), '-singlefile', '-scale-to-x', String(w), '-scale-to-y', '-1', join(config.data, 'files', hash), half], { timeout: 30_000, killSignal: 'SIGKILL' }); renameSync(half + '.jpg', to); return to }
+    catch { rmSync(half + '.jpg', { force: true }); return undefined }
+  })
+}
+
+/** A piece of a page that is larger than a picture of all of it can be: which one across and down, of a page so wide. */
+const PIECE = 1024, WIDER = [6400, 12800, 25600]; let pieces = 0
+export async function piece(hash: string, n: number, w: number, x: number, y: number): Promise<string | undefined> {
+  if (!store.has(hash) || ![n, x, y].every(Number.isInteger) || n < 1 || n > 20000 || !WIDER.includes(w) || x < 0 || x * PIECE >= w || y < 0 || y > 400 || !await drawing()) return
+  const dir = join(config.data, 'pages', 'pieces'), name = `${hash}-${n}-${w}-${x}-${y}`, to = join(dir, name + '.jpg'); if (existsSync(to)) return to
+  return inLine('pieces ' + (x + y * 2) % 4, async () => {
+    if (existsSync(to)) return to
+    mkdirSync(dir, { recursive: true }); const half = join(dir, '~' + name)
+    // They are quickly made again: only the latest are kept.
+    if (pieces++ % 500 === 0) { const all = readdirSync(dir); if (all.length > 3000) for (const [f] of all.map(f => [f, statSync(join(dir, f)).mtimeMs] as const).sort((a, b) => a[1] - b[1]).slice(0, all.length - 2000)) rmSync(join(dir, f), { force: true }) }
+    try { await run('pdftoppm', ['-jpeg', '-jpegopt', 'quality=88', '-f', String(n), '-l', String(n), '-singlefile', '-scale-to-x', String(w), '-scale-to-y', '-1', '-x', String(x * PIECE), '-y', String(y * PIECE), '-W', String(PIECE), '-H', String(PIECE), join(config.data, 'files', hash), half], { timeout: 30_000, killSignal: 'SIGKILL' }); renameSync(half + '.jpg', to); return to }
     catch { rmSync(half + '.jpg', { force: true }); return undefined }
   })
 }

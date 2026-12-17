@@ -1,17 +1,29 @@
 'use client'
 // Many things seen from afar, drawn instead of built: thousands of them move along as one zooms. What is near enough to
 // read is left to the things themselves.
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Camera, Point } from './geometry.ts'
 import { within } from './geometry.ts'
 import type { Laid, Region, Thing } from './ways.ts'
 
-/** From this wide on the screen something is itself; before that a name, and before that a dot. */
-export const NEAR = 130, NAMED = 84
+/** From this wide on the screen something is itself; before that a card with its name, its outline, and before that a dot. */
+export const NEAR = 130, NAMED = 46, OUTLINE = 28, PAGE = 16
 const HUES = ['#18a8ba', '#e6ba34', '#b18cff', '#4cc38a', '#fb923c', '#5b9bff', '#f28bc1', '#f8716f', '#8fd14f', '#d7a3ff', '#5fd6c6', '#ffd37a']
 export const hue = (n: number | undefined) => n === undefined || n < 0 ? '#8f99a8' : HUES[n % HUES.length]
 const MONO = `'Courier New', Courier, monospace`, TITLE = `Belleza, 'Gill Sans', sans-serif`
 type Look = { hover?: string, lit?: Set<string>, cards?: boolean, big?: number, from?: Map<string, Point>, t?: number }
+
+// ---- First pages, seen from afar ----
+const pages = new Map<string, HTMLImageElement | undefined>(), painters = new Set<() => void>(); let coming = 0
+/** The picture of it if it is here, or else soon. A few at a time, what is looked at now first. */
+function pageOf(url: string): HTMLImageElement | undefined {
+  if (pages.has(url)) { const had = pages.get(url); if (had) { pages.delete(url); pages.set(url, had) } return had }
+  if (coming >= 6 || typeof Image === 'undefined') return
+  const i = new Image(), done = (is: boolean) => { coming--; if (is) pages.set(url, i); else setTimeout(() => pages.delete(url), 120_000); if (pages.size > 500) for (const [u, x] of pages) if (x) { pages.delete(u); break } for (const f of painters) f() }
+  coming++; pages.set(url, undefined); i.onload = () => done(true); i.onerror = () => done(false); i.src = url; return
+}
+/** From where on it is more than a dot. A page is known by its shape. */
+const outlined = (t: Thing) => t.page ? PAGE : OUTLINE
 
 const clamp = (a: number, x: number, b: number) => Math.max(a, Math.min(b, x))
 function wrap(x: CanvasRenderingContext2D, text: string, wide: number, lines: number): string[] {
@@ -74,21 +86,29 @@ export function draw(x: CanvasRenderingContext2D, l: Laid, c: Camera, size: { w:
   for (const t of l.things) { const p = spot(t.id), px = X(p.x), py = Y(p.y), w = t.w * z / 2 + 60, h = t.h * z / 2 + 30; if (px > -w && px < size.w + w && py > -h && py < size.h + h) seen.push([t, px, py, t.w * z]) }
   const radius = (t: Thing) => Math.max(1.2, t.w * 0.22 * z)
   const dots = new Map<string, Path2D>()
-  for (const [t, px, py, w] of seen) if (w < NAMED) { const key = hue(l.hue.get(t.id)) + (shown(t.id) ? 'f' : '2'), path = dots.get(key) ?? dots.set(key, new Path2D()).get(key)!, r = radius(t) * (t.id === o.hover ? 1.4 : 1); path.moveTo(px + r, py); path.arc(px, py, r, 0, 7) }
+  for (const [t, px, py, w] of seen) if (w < outlined(t)) { const key = hue(l.hue.get(t.id)) + (shown(t.id) ? 'f' : '2'), path = dots.get(key) ?? dots.set(key, new Path2D()).get(key)!, r = radius(t) * (t.id === o.hover ? 1.4 : 1); path.moveTo(px + r, py); path.arc(px, py, r, 0, 7) }
   for (const [key, path] of dots) { x.globalAlpha = key.endsWith('f') ? 0.92 : o.lit ? 0.16 : 0.38; x.fillStyle = key.slice(0, 7); x.fill(path) } x.globalAlpha = 1
-  if (o.hover) { const t = seen.find(s => s[0].id === o.hover); if (t && t[3] < NAMED) name(t[0], t[1], t[2], true) }
-  for (const [t, px, py, w] of seen) if (w >= NAMED && (w < NEAR || !o.cards)) {
-    const h = t.h * z, a = px - w / 2, b = py - h / 2, f = clamp(10, w / 11, 15); x.globalAlpha = shown(t.id) ? 1 : 0.4
+  for (const [t, px, py, w] of seen) if (w >= outlined(t) && (t.page ? w < NEAR || !o.cards : w < NAMED)) {
+    const h = t.h * z, a = px - w / 2, b = py - h / 2, on = t.id === o.hover; x.globalAlpha = shown(t.id) ? 1 : 0.35; x.beginPath(); x.roundRect(a, b, w, h, t.page ? 1.5 : clamp(2, w / 14, 5))
+    x.fillStyle = t.page ? '#f4f4f2' : '#101112'; x.fill(); const i = t.page ? pageOf(t.page) : undefined
+    if (i) { x.save(); x.clip(); x.drawImage(i, a, b, w, w * i.naturalHeight / i.naturalWidth); x.restore() }
+    else if (t.page) { x.fillStyle = '#c9c9c5'; for (let n = 0; n < 7; n++) x.fillRect(a + w * 0.14, b + h * (0.14 + n * 0.1), w * (n ? n === 6 ? 0.4 : 0.72 : 0.5), Math.max(0.7, h * 0.022)) }
+    x.strokeStyle = hue(l.hue.get(t.id)) + (on ? 'ff' : 'aa'); x.lineWidth = on ? 2 : 1; x.beginPath(); x.roundRect(a, b, w, h, t.page ? 1.5 : clamp(2, w / 14, 5)); x.stroke()
+  }
+  x.globalAlpha = 1
+  if (o.hover) { const t = seen.find(s => s[0].id === o.hover); if (t && (t[3] < NAMED || t[0].page && t[3] < NEAR)) name(t[0], t[1], t[2], true) }
+  for (const [t, px, py, w] of seen) if (!t.page && w >= NAMED && (w < NEAR || !o.cards)) {
+    const h = t.h * z, a = px - w / 2, b = py - h / 2, f = clamp(7, w / 9.5, 15); x.globalAlpha = shown(t.id) ? 1 : 0.4
     x.beginPath(); x.roundRect(a, b, w, h, 5); x.fillStyle = '#101112'; x.fill(); x.strokeStyle = hue(l.hue.get(t.id)) + (t.id === o.hover ? 'ff' : '88'); x.lineWidth = 1; x.stroke(); x.font = `${f}px ${MONO}`; x.fillStyle = 'rgba(255,255,255,.88)'; x.textAlign = 'left'; x.textBaseline = 'top'
-    wrap(x, t.title, w - 14, Math.max(1, Math.floor((h - 12) / (f * 1.25)))).forEach((s, i) => x.fillText(s, a + 7, b + 7 + i * f * 1.25))
+    wrap(x, t.title, w - f * 1.2, Math.max(1, Math.floor((h - f) / (f * 1.25)))).forEach((s, i) => x.fillText(s, a + f * 0.6, b + f * 0.6 + i * f * 1.25))
   }
   x.globalAlpha = 1; say(); for (const [t, px, py, w] of seen) if (w >= NAMED) taken.push([px - w / 2, py - t.h * z / 2, w, t.h * z])
   function name(t: Thing, px: number, py: number, sure = false) {
-    x.font = `11px ${MONO}`; const wide = sure ? 240 : clamp(86, t.w * z * 1.12, 160), lines = wrap(x, t.title, wide, 2), w = Math.max(...lines.map(s => x.measureText(s).width)), y = py + radius(t) + 4; if (!sure && !free(px - w / 2 - 3, y - 1, w + 6, lines.length * 13 + 2)) return false
+    x.font = `11px ${MONO}`; const wide = sure ? 240 : t.page && t.w * z >= PAGE ? Math.max(56, t.w * z * 1.4) : clamp(86, t.w * z * 1.12, 160), lines = wrap(x, t.title, wide, 2), w = Math.max(...lines.map(s => x.measureText(s).width)), y = t.w * z < outlined(t) ? py + radius(t) + 4 : t.page ? py + t.h * z / 2 + 3 : py - lines.length * 6.5; if (!sure && !free(px - w / 2 - 3, y - 1, w + 6, lines.length * 13 + 2)) return false
     taken.push([px - w / 2 - 3, y - 1, w + 6, lines.length * 13 + 2]); x.textAlign = 'center'; x.textBaseline = 'top'; x.strokeStyle = 'rgba(10,10,10,.8)'; x.lineWidth = 3.5; x.fillStyle = sure ? '#fff' : 'rgba(255,255,255,.66)'; lines.forEach((s, i) => { x.strokeText(s, px, y + i * 13); x.fillText(s, px, y + i * 13) }); return true
   }
   // Those that matter most are named first, and as many as there is room for.
-  if (!moving) { let left = Math.round(size.w * size.h / (l.regions.length && l.way !== 'graph' && 280 * z < 14 ? 60_000 : 280 * z < 14 ? 26_000 : 280 * z < 30 ? 15_000 : 9_000)); for (const [t, px, py, w] of seen) { if (left <= 0) break; if (w < NAMED && t.id !== o.hover && shown(t.id) && px > 0 && px < size.w && name(t, px, py)) left-- } }
+  if (!moving) { let left = Math.round(size.w * size.h / (l.regions.length && l.way !== 'graph' && 280 * z < 14 ? 60_000 : 280 * z < 14 ? 26_000 : 280 * z < 30 ? 15_000 : 9_000)); for (const [t, px, py, w] of seen) { if (left <= 0) break; if ((w < outlined(t) || t.page && w < NEAR) && t.id !== o.hover && shown(t.id) && px > 0 && px < size.w && name(t, px, py)) left-- } }
 }
 const largests = new WeakMap<Laid, Map<Region, number>>()
 function biggest(l: Laid): Map<Region, number> {
@@ -98,7 +118,7 @@ function biggest(l: Laid): Map<Region, number> {
 /** What lies there, small as it may be. */
 export function thingAt(l: Laid, p: Point, z: number): string | undefined {
   let best: string | undefined, least = Infinity
-  for (const t of l.things) { const s = l.spots.get(t.id)!, w = t.w * z < NAMED ? Math.max(t.w * 0.32, 13 / z) : t.w / 2, h = t.w * z < NAMED ? w : t.h / 2, dx = Math.abs(s.x - p.x), dy = Math.abs(s.y - p.y); if (dx < w && dy < h) { const d = Math.hypot(dx, dy); if (d < least) { least = d; best = t.id } } }
+  for (const t of l.things) { const s = l.spots.get(t.id)!, w = t.w * z < outlined(t) ? Math.max(t.w * 0.32, 13 / z) : t.w / 2, h = t.w * z < outlined(t) ? w : t.h / 2, dx = Math.abs(s.x - p.x), dy = Math.abs(s.y - p.y); if (dx < w && dy < h) { const d = Math.hypot(dx, dy); if (d < least) { least = d; best = t.id } } }
   return best
 }
 /** The smallest of what something can lie in, there. */
@@ -111,13 +131,14 @@ export function Field({ laid, c, size, hover, lit }: { laid: Laid, c: Camera, si
   // Seen another way, everything goes to its new place.
   if (was.current.laid !== laid) was.current = { laid, from: was.current.laid.way !== laid.way ? was.current.laid.spots : undefined, start: performance.now() }
   useLayoutEffect(paint)
-  useEffect(() => { void document.fonts.load(`20px Belleza`).then(paint) }, [])
+  useEffect(() => { let asked = 0; const again = () => { asked ||= requestAnimationFrame(() => { asked = 0; paint() }) }; painters.add(again); void document.fonts.load(`20px Belleza`).then(paint); return () => { painters.delete(again); cancelAnimationFrame(asked) } }, [])
   return <canvas ref={ref} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }} aria-hidden />
 }
 /** The same, as a picture of it in what it is seen through from outside. */
 export function Still({ laid, c, w, h, dense }: { laid: Laid, c: Camera, w: number, h: number, dense: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   // Written as large as it is read, not as large as it is kept.
-  useLayoutEffect(() => { const s = Math.max(0.2, dense), e = ref.current!, k = Math.min(2, devicePixelRatio || 1) * Math.min(1, 1600 / (Math.max(w, h) * s)); draw(ready(e, w * s, h * s, k), laid, { x: c.x, y: c.y, z: c.z * s }, { w: w * s, h: h * s }) }, [laid, c.x, c.y, c.z, w, h, dense])
+  const [seen, again] = useState(0); useEffect(() => { const f = () => again(x => x + 1); if (!laid.things.some(t => t.page)) return; painters.add(f); return () => { painters.delete(f) } }, [laid])
+  useLayoutEffect(() => { const s = Math.max(0.2, dense), e = ref.current!, k = Math.min(2, devicePixelRatio || 1) * Math.min(1, 1600 / (Math.max(w, h) * s)); draw(ready(e, w * s, h * s, k), laid, { x: c.x, y: c.y, z: c.z * s }, { w: w * s, h: h * s }) }, [laid, c.x, c.y, c.z, w, h, dense, seen])
   return <canvas ref={ref} style={{ position: 'absolute', left: 0, top: 0, width: w, height: h, pointerEvents: 'none' }} aria-hidden />
 }

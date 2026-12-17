@@ -1,7 +1,7 @@
 'use client'
 // A file, shown as what it is: pages of a PDF, an ebook to read, sound and video that play, the words of a document, and
 // for whatever else its name. Any of them can be downloaded as it is.
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { fileUrl, type File, type FileAbout } from '../nexus/Nexus.ts'
 import { bytes, ending, epub, isEpub, typeOf, type Book } from '../nexus/files.ts'
 import { useLoaded, useRay } from './client.ts'
@@ -11,19 +11,41 @@ import { Icon } from './ui.tsx'
 const STEPS = [200, 480, 1000, 2000, 3200]
 /** Whether the browser itself can show a PDF within a page. On a phone none can: at most its first page. */
 const viewer = () => typeof navigator !== 'undefined' && (navigator as any).pdfViewerEnabled && !matchMedia('(pointer: coarse)').matches
+const PIECE = 1024, WIDER = [6400, 12800, 25600]
+/** Over a page that is larger than its picture: what is seen of it, in pieces that are as sharp as the screen. */
+function Sharp({ at, n, of, ratio }: { at: string, n: number, of?: string, /** Its height by its width. */ ratio: number }) {
+  const ref = useRef<HTMLDivElement>(null), [now, set] = useState('')
+  useEffect(() => {
+    const look = () => {
+      const r = ref.current?.getBoundingClientRect(), wide = (r?.width ?? 0) * Math.min(2, devicePixelRatio || 1); if (!r || wide < 3500 || r.right < 0 || r.bottom < 0 || r.left > innerWidth || r.top > innerHeight) return set('')
+      const w = WIDER.find(x => x >= wide * 0.8) ?? WIDER.at(-1)!, k = w / r.width / PIECE, upto = (x: number, all: number) => Math.min(Math.ceil(all / PIECE) - 1, Math.floor(x * k))
+      set([w, Math.max(0, Math.floor(-r.left * k)), Math.max(0, Math.floor(-r.top * k)), upto(innerWidth - r.left, w), upto(innerHeight - r.top, w * ratio)].join())
+    }
+    // Only looked at while it is on the screen: there can be hundreds of pages.
+    let timer: ReturnType<typeof setInterval> | undefined; const seen = new IntersectionObserver(e => { clearInterval(timer); timer = undefined; if (e.at(-1)!.isIntersecting) { look(); timer = setInterval(look, 250) } else set('') }); seen.observe(ref.current!); return () => { seen.disconnect(); clearInterval(timer) }
+  }, [ratio])
+  const [w, x0, y0, x1, y1] = now.split(',').map(Number), h = w * ratio, some: [number, number][] = []; if (now) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) some.push([x, y])
+  return <div ref={ref} className="sharp" aria-hidden>{some.map(([x, y]) => <img key={`${w} ${x} ${y}`} src={`${fileUrl(at)}?page=${n}&w=${w}&x=${x}&y=${y}&${of}`} alt="" draggable={false} onLoad={e => { e.currentTarget.style.opacity = '1' }} style={{ left: x * PIECE / w * 100 + '%', top: y * PIECE / h * 100 + '%', width: Math.min(PIECE, w - x * PIECE) / w * 100 + '%', height: Math.min(PIECE, h - y * PIECE) / h * 100 + '%' }} />)}</div>
+}
+/** A PDF as the browser shows it, made as large as it is on the screen: enlarged afterwards it would be a blur. */
+function Native({ src, title, px, still }: { src: string, title: string, px: number, still?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null), [k, set] = useState(0); useLayoutEffect(() => set(Math.max(1, Math.min(4000, px) / Math.max(1, ref.current!.offsetWidth))), [px])
+  return <div ref={ref} style={{ position: 'relative', overflow: 'hidden', width: '100%', height: '100%', flex: 1, minHeight: 0, background: '#fff' }}>{k > 0 && <iframe title={title} src={src} style={{ position: 'absolute', left: 0, top: 0, width: k * 100 + '%', height: k * 100 + '%', transform: `scale(${1 / k})`, transformOrigin: '0 0', border: 0, pointerEvents: still ? 'none' : undefined }} />}</div>
+}
 /** One page. Its picture is as large as it is looked at; where the server can't make those the browser shows it. */
 export function PdfPage({ at, n, px, about, title }: { at: string, n: number, px: number, about?: FileAbout, title: string }) {
   const dense = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1, want = STEPS.find(s => s >= px * Math.min(2, dense) * 0.9) ?? 3200, url = fileUrl(at), of = about?.of.slice(0, 8), src = (w: number) => `${url}?page=${n}&w=${w}&${of}`, [had, setHad] = useState('')
   // A sharper one takes the place of what is there once it is here.
   useEffect(() => { if (!about?.drawn) return; const i = new Image(), to = src(want); let on = true; i.onload = () => { if (on) setHad(to) }; i.src = to; return () => { on = false } }, [want, n, of, about?.drawn])
-  if (about?.drawn) return <img src={had && had.includes(`page=${n}&`) ? had : src(want < 480 ? want : 480)} alt={`${title}, page ${n}`} draggable={false} style={{ width: '100%', aspectRatio: `${about.w ?? 612} / ${about.h ?? 792}`, objectFit: 'contain', display: 'block', background: '#fff' }} />
-  if (!about) return <div className="in dimmer" style={{ display: 'grid', placeItems: 'center', height: '100%' }}>{px > 120 ? 'Reading it…' : ''}</div>
-  return px > 200 && viewer() ? <iframe title={title} src={`${url}#page=${n}&toolbar=0&navpanes=0&view=FitH`} style={{ width: '100%', height: '100%', border: 0, pointerEvents: 'none' }} /> : px > 130 && about.words ? <div className="in"><Words at={at} most={1500} /></div> : <div className="in" style={MIDDLE}><div className="kind">PDF</div></div>
+  const high = about?.h ?? 792, broad = about?.w ?? 612, [same, setSame] = useState(false)
+  if (about?.drawn) return <div style={{ position: 'relative', width: '100%', aspectRatio: `${broad} / ${high}`, background: '#fff' }}><img src={had && had.includes(`page=${n}&`) ? had : src(want < 480 ? want : 480)} alt={`${title}, page ${n}`} draggable={false} onLoad={e => setSame(Math.abs(e.currentTarget.naturalHeight / e.currentTarget.naturalWidth / (high / broad) - 1) < 0.02)} style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />{same && px * dense > 3000 && <Sharp {...{ at, n, of }} ratio={high / broad} />}</div>
+  // Until there is more to see of it, it looks like the page it is.
+  return about && px > 200 && viewer() ? <Native title={title} src={`${url}#page=${n}&toolbar=0&navpanes=0&view=FitH`} px={px} still /> : <div className="leaf"><b>{about?.title || title.replace(/\.pdf$/i, '')}</b>{!!about?.words && px > 110 && <Words at={at} most={2500} />}</div>
 }
 /** All of its pages under each other, each loaded when one gets to it. */
 function Pages({ at, about, title, px }: { at: string, about: FileAbout, title: string, px: number }) {
   const n = about.pages ?? 1, ratio = `${about.w ?? 612} / ${about.h ?? 792}`, want = STEPS.find(s => s >= px) ?? 3200, url = fileUrl(at)
-  return <div className="sheets">{Array.from({ length: n }, (_, i) => <img key={i} src={`${url}?page=${i + 1}&w=${want}&${about.of.slice(0, 8)}`} loading="lazy" alt={`${title}, page ${i + 1}`} draggable={false} style={{ aspectRatio: ratio }} />)}</div>
+  return <div className="sheets">{Array.from({ length: n }, (_, i) => <div key={i}><img src={`${url}?page=${i + 1}&w=${want}&${about.of.slice(0, 8)}`} loading="lazy" alt={`${title}, page ${i + 1}`} draggable={false} style={{ aspectRatio: ratio }} />{px > 2200 && <Sharp at={at} n={i + 1} of={about.of.slice(0, 8)} ratio={(about.h ?? 792) / (about.w ?? 612)} />}</div>)}</div>
 }
 /** An ebook, a chapter at a time. Where one is in it is kept in this browser. */
 function Reader({ at, f }: { at: string, f: File }) {
@@ -59,11 +81,11 @@ export function FileView({ at, f, px, active, title, more, whole }: Props) {
   const unknown = <div style={{ ...MIDDLE, height: whole ? 260 : '100%' }}><div><div className="kind">{kind}</div>{px > 150 && <div className="small dim" style={{ marginTop: 8 }}>{bytes(Number(f.size) || 0)}</div>}</div></div>
   const pdf = type === 'application/pdf', sheet = about?.w && about.h ? about.h / about.w : 1.294
   if (whole) return <><div className="flex wrap small dim" style={{ marginBottom: 14 }}><span>{[about?.by, about?.pages && `${about.pages} ${pdf ? 'pages' : 'chapters'}`, bytes(Number(f.size) || 0)].filter(Boolean).join(' · ')}</span><span className="right flex">{(pdf || /^(image|video|audio)\//.test(type)) && <a className="btn" href={url} target="_blank" rel="noopener"><Icon name="open" /> Open</a>}<a className="btn" href={url + '?download'} download={f.name}><Icon name="import" /> Download</a></span></div>
-    {/^image\/(?!vnd)/.test(type) ? <img src={url} alt={name} style={{ maxWidth: '100%', borderRadius: 4 }} /> : media ?? (pdf ? about?.drawn ? <Pages {...{ at, about, title: name }} px={1600} /> : about && !viewer() ? <><a className="btn main" href={url} target="_blank" rel="noopener" style={{ display: 'flex', justifyContent: 'center', padding: 14, marginBottom: 18 }}><Icon name="open" /> Open the PDF</a>{about.words ? <Words at={at} most={4e5} /> : <p className="dim">It is pictures only: there are no words in it to show here.</p>}</> : about || loaded ? <div style={{ height: 900 }}><iframe title={name} src={url} style={{ width: '100%', height: '100%', border: 0, borderRadius: 4 }} /></div> : null : isEpub(f.name, type) ? <Reader {...{ at, f }} /> : about?.words ? <Words at={at} most={4e5} /> : unknown)}</>
+    {/^image\/(?!vnd)/.test(type) ? <img src={url} alt={name} style={{ maxWidth: '100%', borderRadius: 4 }} /> : media ?? (pdf ? about?.drawn ? <Pages {...{ at, about, title: name }} px={1600} /> : about && !viewer() ? about.words ? <Words at={at} most={4e5} /> : <p className="dim">It is pictures only: there are no words in it to show here.</p> : about || loaded ? <div style={{ height: 900 }}><iframe title={name} src={url} style={{ width: '100%', height: '100%', border: 0, borderRadius: 4 }} /></div> : null : isEpub(f.name, type) ? <Reader {...{ at, f }} /> : about?.words ? <Words at={at} most={4e5} /> : unknown)}</>
   const cover = it.cover.one as File | undefined
-  return <div className="cardy"><header><Icon name="note" /><span className="cut grow">{name}</span>{px > 150 && <>{more}{save}</>}</header>
+  return <div className="cardy"><header><Icon name="note" /><span className="cut grow">{name}</span>{px > 150 && <>{more}{pdf && !about?.drawn && <a href={url} target="_blank" rel="noopener" title="Open it by itself" aria-label={`Open ${name}`} style={{ display: 'grid' }}><Icon name="open" /></a>}{save}</>}</header>
     {media ? <div style={{ flex: 1, minHeight: 0, display: 'grid', alignItems: 'center' }}>{media}</div>
-      : pdf ? active && about?.drawn ? <div className="in scrolls" style={{ padding: 0 }}><Pages {...{ at, about, title: name }} px={px * 1.5} /></div> : active && about && viewer() ? <iframe title={name} src={url} style={{ flex: 1, border: 0 }} /> : active && about ? <div className="in scrolls"><a className="btn main" href={url} target="_blank" rel="noopener" style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}><Icon name="open" /> Open the PDF</a><Words at={at} most={1e5} /></div> : <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', background: about?.drawn ? '#fff' : undefined }}><div style={{ height: about?.drawn ? undefined : '100%', aspectRatio: about?.drawn ? `1 / ${sheet}` : undefined }}><PdfPage {...{ at, about, px, title: name }} n={1} /></div></div>
+      : pdf ? active && about?.drawn ? <div className="in scrolls" style={{ padding: 0 }}><Pages {...{ at, about, title: name }} px={px * 1.5} /></div> : active && about && viewer() ? <Native title={name} src={url} px={px} /> : active && about?.words ? <div className="in scrolls"><Words at={at} most={1e5} /></div> : <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', background: about?.drawn ? '#fff' : undefined }}><div style={{ height: about?.drawn ? undefined : '100%', aspectRatio: about?.drawn ? `1 / ${sheet}` : undefined }}><PdfPage {...{ at, about, px, title: name }} n={1} /></div></div>
       : isEpub(f.name, type) ? active ? <div className="in scrolls"><Reader {...{ at, f }} /></div> : cover ? <img src={`${fileUrl(at + '/cover')}?${cover.file.slice(0, 8)}`} alt={name} draggable={false} style={{ flex: 1, minHeight: 0, width: '100%', objectFit: 'contain', background: '#0a0a0a' }} /> : <div className="in" style={MIDDLE}><div><div style={{ font: '20px var(--title)', color: '#fff' }}>{about?.title || name}</div><div className="dim">{about?.by}</div></div></div>
       : about?.words && px > 130 ? <div className={'in' + (active ? ' scrolls' : '')}><Words at={at} most={active ? 1e5 : 1500} /></div> : unknown}</div>
 }
