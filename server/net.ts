@@ -1,5 +1,8 @@
 // Fetching what someone gave the address of. It never reaches this machine's own network: the address a name resolves to
 // is checked, and it is that same address which is connected to; every redirect again.
+import { createWriteStream } from 'node:fs'
+import { Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { lookup } from 'node:dns'
 import { BlockList, isIP } from 'node:net'
 import http from 'node:http'
@@ -18,7 +21,9 @@ export const outside = (ip: string) => {
 }
 
 export type Got = { url: string, status: number, headers: http.IncomingHttpHeaders, body: Buffer, text: string }
-type Options = { headers?: Record<string, string>, max?: number, timeout?: number, method?: string, body?: string, redirects?: number, accept?: RegExp }
+type Options = { headers?: Record<string, string>, max?: number, timeout?: number, method?: string, body?: string, redirects?: number, accept?: RegExp
+  /** Written there as it comes, unpacked as `gzip` says, instead of kept in memory. Then it may take long, as long as something comes. */
+  to?: string, unpacked?: boolean, says?: (size: number) => void }
 
 export async function get(address: string, o: Options = {}): Promise<Got> {
   const url = new URL(address)
@@ -42,13 +47,18 @@ export async function get(address: string, o: Options = {}): Promise<Got> {
       const coding = headers['content-encoding']
       const unpack = coding === 'gzip' ? createGunzip() : coding === 'deflate' ? createInflate() : coding === 'br' ? createBrotliDecompress() : undefined
       const stream = unpack ? response.pipe(unpack) : response
+      if (o.to && status < 400) {
+        let size = 0, came = 0; response.on('data', (x: Buffer) => { came += x.length; o.says?.(came) })
+        const count = new Transform({ transform(x: Buffer, _, done) { size += x.length; done(size > (o.max ?? 5e6) ? new Error(`That is too large: more than ${Math.round((o.max ?? 5e6) / 1e9)} GB`) : null, x) } })
+        return void pipeline([response, ...unpack ? [unpack] : [], ...o.unpacked ? [createGunzip()] : [], count, createWriteStream(o.to)] as any).then(() => resolve({ url: url.href, status, headers, body: Buffer.alloc(0), text: '' }), reject)
+      }
       const parts: Buffer[] = []; let size = 0
       stream.on('data', (x: Buffer) => { size += x.length; if (size > (o.max ?? 5e6)) { request.destroy(); reject(new Error('That is too large')) } else parts.push(x) })
       stream.on('end', () => { const body = Buffer.concat(parts); resolve({ url: url.href, status, headers, body, get text() { return body.toString('utf8') } }) })
       stream.on('error', reject); response.on('error', reject)
     })
     request.setTimeout(o.timeout ?? 15_000)
-    const limit = setTimeout(() => request.destroy(new Error('That took too long')), (o.timeout ?? 15_000) * 4)
+    const limit = setTimeout(() => request.destroy(new Error('That took too long')), o.to ? 36e5 : (o.timeout ?? 15_000) * 4)
     request.on('timeout', () => request.destroy(new Error('That took too long'))).on('error', reject).on('close', () => clearTimeout(limit))
     request.end(o.body)
   })

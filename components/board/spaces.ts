@@ -18,7 +18,7 @@ export const PIECES = ['words', 'sites', 'similar', 'projects', 'reading']
 /** Where who may see what one puts there oneself is said. */
 export const own = (at: string) => isPlayer(at) ? at + '/items' : at
 export const above = (at: string): string | undefined => at === '' ? undefined : isPlayer(at) ? '' : isVault(at) || isBio(at) ? at.split('/')[0] : at.split('/').slice(0, -2).join('/')
-export const titleOf = (g: Graph, at: string) => at === '' ? NAME : isBio(at) ? g.has(at.split('/')[0] + '/name') ? 'About' : '' : String(g.at(at + '/title').one?.value ?? g.at(at + '/name').one?.value ?? '')
+export const titleOf = (g: Graph, at: string) => at === '' ? NAME : isBio(at) ? g.has(at.split('/')[0] + '/name') ? 'About' : '' : String(g.at(at + '/title').one?.value ?? g.at(at + '/name').one?.value ?? (isVault(at) && g.has(at + '/kind') ? String(g.at(at + '/url').one?.value ?? '').replace(/^https?:\/\/(www\.)?/, '') || 'Import' : ''))
 
 /** An address, as a Space and what to look at in it. */
 export function route(path: string): { board: string, open?: string } | undefined {

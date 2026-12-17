@@ -3,7 +3,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, readFileSync, writeFileSync, createReadStream, createWriteStream, renameSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, createReadStream, createWriteStream, renameSync, rmSync, readdirSync } from 'node:fs'
 import { join as path } from 'node:path'
 import { Graph, type Commit, type Entry, type Value } from '../ray/Graph.ts'
 import { SYSTEM } from '../ray/Access.ts'
@@ -19,6 +19,8 @@ export class Store implements Instance {
 
   constructor(directory = config.data) {
     mkdirSync(path(directory, 'files'), { recursive: true })
+    // Half of something, from when this stopped.
+    for (const x of readdirSync(path(directory, 'files'))) if (x.startsWith('~')) rmSync(path(directory, 'files', x), { force: true })
     const key = path(directory, 'key')
     if (!existsSync(key)) writeFileSync(key, randomBytes(32), { mode: 0o600 })
     this.key = readFileSync(key)

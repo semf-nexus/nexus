@@ -30,17 +30,16 @@ export function unzip(all: Uint8Array<ArrayBuffer>): Unpacked[] {
   }
   return out
 }
-export async function untar(gz: Uint8Array<ArrayBuffer>): Promise<Unpacked[]> {
-  const all = gz[0] === 0x1f && gz[1] === 0x8b ? await inflate(gz, 'gzip', LIMIT * 2) : gz
-  const word = (i: number, n: number) => { const x = new TextDecoder().decode(all.subarray(i, i + n)); const z = x.indexOf('\0'); return z < 0 ? x : x.slice(0, z) }
-  const out: Unpacked[] = []; let long = ''
-  for (let i = 0; i + 512 <= all.length && all[i];) {
-    const size = parseInt(word(i + 124, 12).trim() || '0', 8) || 0, kind = String.fromCharCode(all[i + 156]), from = i + 512
-    const prefix = word(i + 345, 155), path = long || (prefix ? prefix + '/' : '') + word(i, 100)
+/** What is in a .tar that is somewhere: only what is asked for is read. */
+export function entries(read: (from: number, size: number) => Uint8Array<ArrayBuffer>, length: number): (Unpacked & { size: number })[] {
+  const out: (Unpacked & { size: number })[] = []; let long = ''
+  for (let i = 0; i + 512 <= length;) {
+    const head = read(i, 512); if (!head[0]) break
+    const word = (at: number, n: number) => { const x = new TextDecoder().decode(head.subarray(at, at + n)), z = x.indexOf('\0'); return z < 0 ? x : x.slice(0, z) }
+    const size = parseInt(word(124, 12).trim() || '0', 8) || 0, kind = String.fromCharCode(head[156]), from = i + 512, prefix = word(345, 155), path = long || (prefix ? prefix + '/' : '') + word(0, 100)
     long = ''
-    if (kind === 'L') long = word(from, size)
-    else if (kind === 'x') long = /\d+ path=([^\n]+)\n/.exec(new TextDecoder().decode(all.subarray(from, from + size)))?.[1] ?? ''
-    else if (kind === '0' || kind === '\0') out.push({ path, bytes: async () => all.slice(from, from + size) })
+    if ((kind === 'L' || kind === 'x') && size < 1e6) { const x = new TextDecoder().decode(read(from, size)); long = kind === 'L' ? x.replace(/\0.*$/s, '') : /\d+ path=([^\n]+)\n/.exec(x)?.[1] ?? '' }
+    else if ((kind === '0' || kind === '\0') && from + size <= length) out.push({ path, size, bytes: async () => read(from, size) })
     i = from + Math.ceil(size / 512) * 512
   }
   return out

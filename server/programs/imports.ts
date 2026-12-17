@@ -1,15 +1,18 @@
 // Bringing in what people already have. Every source ends as the same thing: an import with pages. Files on someone's own
 // computer (an Obsidian vault, exports) are read by their page, which writes the same; that ends with `indexed`.
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
+import { closeSync, fstatSync, openSync, readSync, rmSync } from 'node:fs'
+import { statfs } from 'node:fs/promises'
+import { join } from 'node:path'
 import { allows } from '../../ray/Access.ts'
 import { commits, ref } from '../../ray/Ray.ts'
 import type { Commit } from '../../ray/Graph.ts'
 import { uuid } from '../../ray/Location.ts'
-import { untar } from '../../nexus/archive.ts'
+import { entries } from '../../nexus/archive.ts'
 import { fromHtml, isImage, isNote, isPart, mark, parse } from '../../nexus/notes.ts'
 import { isDocument, typeOf } from '../../nexus/files.ts'
 import type { From as Was } from '../../nexus/Nexus.ts'
-import { log } from '../config.ts'
+import { config, log } from '../config.ts'
 import { get } from '../net.ts'
 import { can, inLine, ray, store, text } from '../programs.ts'
 import { organise } from './topics.ts'
@@ -21,7 +24,7 @@ const { graph } = store
 export type Page = { path: string, stamp?: string, same?: boolean, title?: string, text?: string, tags?: string[], url?: string, when?: number, file?: { bytes: Uint8Array, name: string, type: string } }
 export const pageId = (path: string) => createHash('sha1').update(path).digest('hex').slice(0, 16)
 const wait = (ms: number) => new Promise(f => setTimeout(f, ms))
-const LARGEST = 100e6, named = (path: string) => path.split('/').pop()!
+const LARGEST = 100e6, UNPACKED = 8e9, NOTEBOOK = /\.(nb|cdf|ipynb|tldr|excalidraw|canvas)$/i, named = (path: string) => path.split('/').pop()!
 
 type Source = {
   pages: AsyncIterable<Page> | Iterable<Page>, title: string, revision?: string
@@ -32,7 +35,7 @@ type Source = {
   /** Whether something that wasn't in it really is gone. */
   gone?: (path: string) => Promise<boolean>
 }
-type From = (source: string, token: string | undefined, before: string | undefined, stamp: (path: string) => string | undefined) => Promise<Source | undefined>
+type From = (source: string, token: string | undefined, before: string | undefined, stamp: (path: string) => string | undefined, say: (doing: string) => void) => Promise<Source | undefined>
 
 const HOSTS: Record<string, (path: string) => string> = {
   'github.com': p => `https://api.github.com/repos/${p}/tarball`,
@@ -63,25 +66,33 @@ const notion = (token: string) => {
   return { call, pages }
 }
 const sources: Record<string, From> = {
-  async repository(source, token, before) {
+  async repository(source, token, before, _, say) {
     const url = new URL(/^[\w.-]+\/[\w.-]+$/.test(source) ? `https://github.com/${source}` : source)
     const path = url.pathname.split('/').filter(Boolean).slice(0, url.hostname === 'gitlab.com' ? 9 : 2).join('/').replace(/\.git$/, '')
     const archive = Object.hasOwn(HOSTS, url.hostname) && HOSTS[url.hostname]
     if (!archive || !path.includes('/')) throw new Error(`Repositories on ${Object.keys(HOSTS).join(', ')} can be imported`)
     const now = await head(url.hostname, path, token), same = now && 'git:' + now
     if (same && same === before) return
-    const got = await get(archive(path), { max: 200e6, timeout: 60_000, headers: token ? { authorization: `Bearer ${token}` } : {} })
-    if (got.status >= 400) throw new Error(got.status === 404 ? 'There is no such repository, or it is private: give a token that can read it' : `${url.hostname} answered ${got.status}`)
-    const files = (await untar(new Uint8Array(got.body))).map(x => ({ ...x, path: x.path.split('/').slice(1).join('/') }))
-    let revision = same
-    if (!revision) { const hash = createHash('sha1'); for (const f of files) hash.update(f.path).update(await f.bytes()); revision = hash.digest('hex'); if (revision === before) return }
-    return { title: path, revision, paths: files.map(f => f.path), pages: (async function* () {
-      for (const f of files) {
-        if (isNote(f.path)) yield { path: f.path, text: new TextDecoder().decode(await f.bytes()) }
-        // Not what a program is made of.
-        else if (isImage(f.path) || isDocument(f.path)) { const bytes = await f.bytes(); if (bytes.length < LARGEST && !f.path.startsWith('.')) yield { path: f.path, file: { bytes, type: typeOf(f.path), name: named(f.path) } } }
-      }
-    })() }
+    // Through the disk: a repository may be far larger than what there is of memory.
+    const half = join(config.data, 'files', '~' + randomBytes(12).toString('hex')), room = await statfs(config.data).then(x => x.bavail * x.bsize, () => Infinity); let told = Date.now(), open: number | undefined
+    const close = () => { if (open !== undefined) closeSync(open); open = undefined; rmSync(half, { force: true }) }
+    try {
+      const got = await get(archive(path), { to: half, unpacked: true, max: Math.min(UNPACKED, room * 0.6), timeout: 60_000, headers: token ? { authorization: `Bearer ${token}` } : {}, says: n => { if (Date.now() - told > 1500) { told = Date.now(); say(`${Math.round(n / 1e6)} MB downloaded`) } } })
+      if (got.status >= 400) throw new Error(got.status === 404 ? 'There is no such repository, or it is private: give a token that can read it' : `${url.hostname} answered ${got.status}`)
+      const tar = open = openSync(half, 'r')
+      const files = entries((from, size) => { const x = new Uint8Array(size); for (let n = 0; n < size;) { const more = readSync(tar, x, n, size - n, from + n); if (!more) break; n += more } return x }, fstatSync(tar).size).map(x => ({ ...x, path: x.path.split('/').slice(1).join('/') }))
+      let revision = same
+      if (!revision) { const hash = createHash('sha1'); for (const f of files) hash.update(f.path).update(await f.bytes()); revision = hash.digest('hex'); if (revision === before) return void close() }
+      return { title: path, revision, paths: files.map(f => f.path), pages: (async function* () {
+        try {
+          for (const f of files) {
+            if (isNote(f.path)) { if (f.size < LARGEST) yield { path: f.path, text: new TextDecoder().decode(await f.bytes()) } }
+            // Not what a program is made of.
+            else if ((isImage(f.path) || isDocument(f.path) || NOTEBOOK.test(f.path)) && f.size < LARGEST && !f.path.startsWith('.')) yield { path: f.path, file: { bytes: await f.bytes(), type: typeOf(f.path), name: named(f.path) } }
+          }
+        } finally { close() }
+      })() }
+    } catch (e) { close(); throw e }
   },
   async website(source, _token, _before, stamp) {
     const start = new URL(/^https?:\/\//.test(source) ? source : `https://${source}`)
@@ -267,7 +278,7 @@ async function run(at: string, topics: boolean, asked: boolean, sure = false) {
   looked.set(at, Date.now()); if (asked) { said = true; it.status.set('importing') }
   try {
     let pages = new Pages(at), changed = 0
-    const got = await sources[kind](text(it.url.one), graph.at(`${owner}/secret/${id}`).one?.value as string | undefined, text(it.revision.one), path => pages.stamp(path))
+    const got = await sources[kind](text(it.url.one), graph.at(`${owner}/secret/${id}`).one?.value as string | undefined, text(it.revision.one), path => pages.stamp(path), x => { if (graph.has(at + '/kind')) it.doing.set(x) })
     if (got) {
       if (!it.title.one) it.title.set(got.title)
       if (got.paths) pages = new Pages(at, got.paths)

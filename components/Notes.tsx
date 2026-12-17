@@ -15,7 +15,7 @@ import { hue } from './board/Field.tsx'
 
 const KINDS: Record<string, { name: string, about: string, ask?: string, token?: string, files?: 'folder' | 'files', hint?: string }> = {
   obsidian: { name: 'Obsidian', about: 'Link your vault\'s folder', files: 'folder' },
-  repository: { name: 'Repository', about: 'GitHub, GitLab or Codeberg', ask: 'owner/name, or its address', token: 'A token that can read it, if it is private', hint: 'Every markdown file and image in it. What is pushed to it shows here within the hour.' },
+  repository: { name: 'Repository', about: 'GitHub, GitLab or Codeberg', ask: 'owner/name, or its address', token: 'A token that can read it, if it is private', hint: 'Every note, image, PDF, document and notebook in it, not its code. A large one may take a few minutes. What is pushed to it shows here within the hour.' },
   notion: { name: 'Notion', about: 'Directly, or an export', token: 'Integration token', hint: 'In Notion: Settings → Connections → Develop integrations, make an internal one, and add it to the pages to import (··· → Connections). What changes there changes here within ten minutes. Or export as “Markdown & CSV” and choose the .zip under Files.' },
   website: { name: 'Website', about: 'All of its pages', ask: 'https://…', hint: 'Up to 200 pages, following its links and respecting its robots.txt. Looked at again daily. To only show a site, paste its address on a board.' },
   feed: { name: 'Blog or feed', about: 'RSS: Substack, Medium, …', ask: 'https://…', hint: 'New posts are added within hours.' },
