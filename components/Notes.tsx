@@ -4,7 +4,7 @@ import { commits } from '../ray/Ray.ts'
 import type { Commit } from '../ray/Graph.ts'
 import { fileUrl, pageUrl, type Import as ImportShape, type Note } from '../nexus/Nexus.ts'
 import { unzip } from '../nexus/archive.ts'
-import { fromHtml, isNote, parse } from '../nexus/notes.ts'
+import { fromHtml, isNote, parse, untitled } from '../nexus/notes.ts'
 import { ago, Access, Edit, Go, Icon, Tags } from './ui.tsx'
 import { go, nexus, ray, safe, upload, uuid, useLoaded, useMe, useRay, useRun } from './client.ts'
 import { Markdown, type Resolve } from './Markdown.tsx'
@@ -120,12 +120,12 @@ export function useResolve(at: string): Resolve {
   }
 }
 export function NotePage({ at }: { at: string }) {
-  const it = useRay<Note>(at, 2), may = nexus.may(at), resolve = useResolve(at), loaded = useLoaded(at), [edit, set] = useState<string>(), [share, setShare] = useState(false), back = useRun(at, 'backlinks', {}), texts = it.content.text.all
+  const it = useRay<Note>(at, 2), may = nexus.may(at), resolve = useResolve(at), loaded = useLoaded(at), [edit, set] = useState<string>(), [share, setShare] = useState(false), back = useRun(at, 'backlinks', {}), texts = [...new Set(it.content.text.all.values)]
   if (loaded && !it.title.one) return <div className="page"><h1>Nothing you can see</h1><p className="dim">It isn't there, or isn't shared with you.</p></div>
   return <div className="page" style={{ maxWidth: 820 }}><Edit value={it.title.one ?? ''} set={x => x && it.title.set(x)} may={may}><h1>{it.title.one}</h1></Edit>
     <div className="flex wrap small dim"><Go to={'/' + at.split('/').slice(0, 3).join('/')}>{it.path.one}</Go>{safe(it.url.one) && <a className="link" href={safe(it.url.one)} target="_blank" rel="noopener noreferrer">original</a>}<Access at={at} open={may ? () => setShare(true) : undefined} /><span className="right">{may && (edit === undefined ? <button className="btn" onClick={() => set(it.content.text.one ?? '')}>Edit</button> : <><button className="btn main" onClick={() => { it.content.text.set(edit); set(undefined) }}>Save</button> <button className="btn" onClick={() => set(undefined)}>Cancel</button></>)}</span></div>
     <div style={{ margin: '14px 0 24px' }}><Tags at={at} may={may} /></div>
-    {edit !== undefined ? <textarea className="editor" autoFocus value={edit} onChange={e => set(e.target.value)} /> : <>{texts.count > 1 && <p className="small link">{texts.count} versions were written at the same time. Both are here: edit to make them one.</p>}{texts.map((t, i) => <div key={i} style={i ? { borderTop: '1px dashed var(--teal)', marginTop: 20, paddingTop: 20 } : undefined}><Markdown text={t} resolve={resolve} /></div>).values}</>}
+    {edit !== undefined ? <textarea className="editor" autoFocus value={edit} onChange={e => set(e.target.value)} /> : <>{texts.length > 1 && <p className="small link">{texts.length} versions were written at the same time. Both are here: edit to make them one.</p>}{texts.map((t, i) => <div key={i} style={i ? { borderTop: '1px dashed var(--teal)', marginTop: 20, paddingTop: 20 } : undefined}><Markdown text={untitled(t, it.title.one)} resolve={resolve} /></div>)}</>}
     {back.value && back.value.length > 0 && <><h2>Points here</h2><div className="table">{back.value.map(b => <Go key={b.at} to={'/' + b.at} className="line"><Icon18 name={b.kind === 'project' ? 'space' : 'note'} /><span className="name">{b.title}</span></Go>)}</div></>}{share && <Share at={at} close={() => setShare(false)} />}</div>
 }
 export function ChannelPage({ at, from }: { at: string, from?: string }) {

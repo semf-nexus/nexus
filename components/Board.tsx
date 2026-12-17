@@ -6,7 +6,7 @@ import { commits } from '../ray/Ray.ts'
 import type { Found, Project } from '../nexus/Nexus.ts'
 import { go, nexus, ray, useLoaded, useMe, useRay, useRun, useVersion, uuid } from './client.ts'
 import { Top } from './App.tsx'
-import { Access, Dialog, Edit, Go, Icon, Menu, Tags, Who, ago } from './ui.tsx'
+import { Access, Avatar, Dialog, Edit, Go, Icon, Menu, Tags, Who, ago, picture } from './ui.tsx'
 import { Share } from './Share.tsx'
 import { AddReading } from './Reading.tsx'
 import { Follow, keep } from './Profile.tsx'
@@ -21,12 +21,18 @@ const SIZES: Partial<Record<Tool, [number, number]>> = { text: [260, 32], sticky
 const STYLED = ['color', 'size', 'fill', 'dash'] as const, CORNERS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const
 type Mode = { kind: 'pan', last: Point } | { kind: 'move', from: Point, boxes: Map<string, View>, moved: boolean, others: Box[], all: Box } | { kind: 'size', corner: string, box: Box, boxes: Map<string, View> } | { kind: 'rope', from: Point, was: Set<string> } | { kind: 'draw', points: number[] } | { kind: 'make', tool: Tool, from: Point } | { kind: 'end', id: string, which: 'from' | 'to' } | { kind: 'erase' }
 
+/** The board, once there is one to see: it may come into sight while looking, when someone shares it. */
 export function Board({ at, open }: { at: string, open?: string }) {
+  const it = useRay<Project>(at, 3), loaded = useLoaded(at), me = useMe()
+  if (it.title.one) return <Inside at={at} open={open} />
+  return <><Top crumbs={<Go to={'/' + at.split('/')[0]}>{at.split('/')[0]}</Go>} /><div className="page">{loaded && <><h1>Nothing you can see</h1><p className="dim">{me ? 'It isn\'t there, or isn\'t shared with you.' : 'It isn\'t there, or is only for some. Logging in may help.'}</p></>}</div></>
+}
+function Inside({ at, open }: { at: string, open?: string }) {
   const it = useRay<Project>(at, 3), talk = useRay(at + '/comments', 4), loaded = useLoaded(at), me = useMe(); useVersion('~people')
   const may = nexus.may(at), mayTalk = may || nexus.may(at + '/comments', '&='), box = useRef<HTMLDivElement>(null)
   const cam = useRef<Camera>(cameras.get(at) ?? { x: -600, y: -400, z: 1 }), [, draw] = useState(0), frame = useRef(0)
   const again = () => { if (!frame.current) frame.current = requestAnimationFrame(() => { frame.current = 0; draw(n => n + 1) }) }
-  const [size, setSize] = useState({ w: 1200, h: 800 })
+  const [size, setSize] = useState({ w: 0, h: 0 })
   const [tool, setTool] = useState<Tool>('select'), [picked, pick] = useState<Set<string>>(new Set()), [editing, edit] = useState<string>(), [active, activate] = useState<string>(), [menu, setMenu] = useState<Point>(), [style, setStyle] = useState<Record<string, string>>({ color: 'white', size: 'm', fill: 'none', dash: 'solid' })
   const [pane, setPane] = useState<'history' | 'about'>(), [share, setShare] = useState(false), [insert, setInsert] = useState<'find' | 'reading'>(), [comment, setComment] = useState<string | Point>()
   const over = useRef(new Map<string, Fields>()), mode = useRef<Mode>(undefined), rope = useRef<Box>(undefined), guides = useRef<Box[]>([]), gone = useRef(new Set<string>()), points = useRef(new Map<number, Point>()), held = useRef(false), mouse = useRef<Point>({ x: 0, y: 0 }), clip = useRef(''), sentAt = useRef(0)
@@ -220,9 +226,8 @@ export function Board({ at, open }: { at: string, open?: string }) {
   const middle = () => world({ x: size.w / 2, y: size.h / 2 }), m = mode.current, crumbs = trail(at), people = [...nexus.people.values()].filter(p => p.at === at && Date.now() - p.seen < 60_000)
   const gap = 24 * 2 ** Math.round(Math.log2(1 / c.z)) * c.z, lined = some.length === 1 && isLine(some[0]) ? some[0] : undefined, styled = some.length ? some.filter(v => STYLED.some(() => ['text', 'sticky', 'rectangle', 'ellipse', 'diamond', 'draw', 'line', 'arrow', 'frame'].includes(v.kind))) : []
   const restyle = (k: string, x: string) => { setStyle(s => ({ ...s, [k]: x })); if (styled.length) change(at, styled.map(v => [v.id, { [k]: x }])) }
-  if (loaded && !it.title.one) return <><Top crumbs={<Go to={'/' + at.split('/')[0]}>{at.split('/')[0]}</Go>} /><div ref={box} className="page"><h1>Nothing you can see</h1><p className="dim">{me ? 'It isn\'t there, or isn\'t shared with you.' : 'It isn\'t there, or is only for some. Logging in may help.'}</p></div></>
   return <><Top crumbs={crumbs.map((x, i) => <span key={x.at} style={{ display: 'contents' }}>{i > 0 && <span className="sep">/</span>}{i === crumbs.length - 1 ? <button className="here" style={{ all: 'unset', cursor: 'pointer', color: '#fff', fontWeight: 'bold', overflow: 'hidden', textOverflow: 'ellipsis' }} title="About this project" onClick={() => setPane(pane === 'about' ? undefined : 'about')}>{x.name}</button> : <Go to={'/' + x.at}>{x.name}</Go>}</span>)}>
-      {people.slice(0, 5).map(p => <span key={p.id} title={p.name}>{p.who ? <Who at={p.who} size={24} link={false} /> : null}</span>)}{me && at.split('/')[0] !== me && <span className="hide"><Follow at={at} /></span>}
+      {people.slice(0, 5).map(p => <span key={p.id} title={p.name}>{p.who ? <Avatar src={picture(nexus.graph.at(p.who + '/avatar').one?.value, p.who + '/avatar')} name={p.name} size={24} /> : null}</span>)}{me && at.split('/')[0] !== me && <span className="hide"><Follow at={at} /></span>}
       {may && <><Access at={at} open={nexus.may(at + '/.who') ? () => setShare(true) : undefined} word={false} />{nexus.may(at + '/.who') && <button className="btn hide" onClick={() => setShare(true)}><Icon name="share" /> Share</button>}</>}
       <Menu title="More" label={<Icon name="more" />}><button onClick={() => setPane('about')}>About and tags</button>{may && <button onClick={() => setPane('history')}><Icon name="history" /> History</button>}{may && nexus.may(at + '/.who') && <button onClick={() => setShare(true)}><Icon name="share" /> Who may</button>}<hr /><button onClick={() => save(String(it.title.one), some.length ? some : all, 'png')}>Save as PNG</button><button onClick={() => save(String(it.title.one), some.length ? some : all, 'svg')}>Save as SVG</button>{me === at.split('/')[0] && <><hr /><button className="bad-text" onClick={() => { if (confirm(`Remove “${it.title.one}” and everything in it?`)) { if (!leave()) go('/' + me); it.drop() } }}>Remove project</button></>}</Menu></Top>
     {it.draft.one === true && <div className="banner"><span>Suggested from your notes. Only you see it.</span><button className="btn main" onClick={() => keep(at)}>Keep</button><button className="btn bad" onClick={() => { it.drop(); go('/' + me) }}>Discard</button></div>}
@@ -244,7 +249,7 @@ export function Board({ at, open }: { at: string, open?: string }) {
       {ring && may && !editing && !lined && m?.kind !== 'move' && !some.every(v => v.locked) && CORNERS.map(k => <div key={k} className="handle-dot" data-corner={k} style={{ left: (ring.x + ring.w * (k.includes('w') ? 0 : k.includes('e') ? 1 : 0.5) - c.x) * c.z, top: (ring.y + ring.h * (k.includes('n') ? 0 : k.includes('s') ? 1 : 0.5) - c.y) * c.z, cursor: k + '-resize', opacity: k.length === 1 ? 0 : 1 }} />)}
       {lined && may && !lined.locked && ends(lined, find).map((p, i) => <div key={i} className="handle-dot end" data-end={i ? 'to' : 'from'} style={{ left: (p.x - c.x) * c.z, top: (p.y - c.y) * c.z }} />)}
       {people.map(p => <div key={p.id} className="cursor" style={{ transform: `translate(${(p.x - c.x) * c.z}px, ${(p.y - c.y) * c.z}px)` }}><svg viewBox="0 0 16 16"><path d="M1 1l13 5-6 2-2 6z" fill={hue(p.id)} /></svg><span style={{ background: hue(p.id) }}>{p.name}</span></div>)}
-      {talk.each.where((t: any) => typeof t.x.one === 'number').map((t: any) => <button key={t.$.id} className={'pin ui' + (t.resolved.one ? ' done' : '')} aria-label="Comment" style={{ left: (t.x.one - c.x) * c.z, top: (t.y.one - c.y) * c.z }} onClick={() => setComment(comment === t.$.id ? undefined : t.$.id)}>{t.replies.each.count + 1}</button>).values}
+      {talk.each.where((t: any) => typeof t.x.one === 'number' && typeof t.y.one === 'number').map((t: any) => <button key={t.$.id} className={'pin ui' + (t.resolved.one ? ' done' : '')} aria-label="Comment" style={{ left: (t.x.one - c.x) * c.z, top: (t.y.one - c.y) * c.z }} onClick={() => setComment(comment === t.$.id ? undefined : t.$.id)}>{t.replies.each.count + 1}</button>).values}
       {comment && <Thread at={at} of={comment} close={() => setComment(undefined)} made={setComment} may={mayTalk} place={(() => { const p = typeof comment === 'string' ? { x: talk[comment].x.one ?? 0, y: talk[comment].y.one ?? 0 } : comment; return { left: Math.max(8, Math.min(size.w - 290, (p.x - c.x) * c.z + 32)), top: Math.max(56, Math.min(size.h - 240, (p.y - c.y) * c.z - 24)) } })()} />}
       {loaded && !all.length && <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', pointerEvents: 'none', textAlign: 'center' }} className="dimmer"><div>{may ? <>An empty Space. Double-click to write, paste a link, or drop files.<br />Zoom into a Space on it to go inside; zoom out to come back.</> : 'Nothing here yet.'}</div></div>}
     </div>

@@ -49,6 +49,10 @@ export async function boardsFrom(at: string): Promise<number> {
     notes.push({ at: here, title, text, tags: value(here + '/tags'), v: mean(vectors), terms })
   }
   if (!notes.length) return 0
+  // Notes that link to each other lean towards each other: their writer already said they belong together.
+  const own = new Map(notes.map(n => [n.at, n.v])), near = new Map<string, Float32Array[]>(), lean = (a: string, b: string) => { const all = near.get(a); all ? all.push(own.get(b)!) : near.set(a, [own.get(b)!]) }
+  for (const n of notes) for (const e of graph.at(n.at + '/links')) { const to = (e.value as any)?.['@']; if (to !== n.at && own.has(to)) { lean(n.at, to); lean(to, n.at) } }
+  for (const n of notes) { const all = near.get(n.at); if (all) { const m = mean(all); n.v = unit(n.v.map((x, i) => x + 0.8 * m[i])) } }
   const seen = new Map<string, number>(); for (const n of notes) for (const w of n.terms.keys()) seen.set(w, (seen.get(w) ?? 0) + 1)
   const groups = clusters(notes, notes.length < 8 ? 1 : Math.min(8, Math.max(2, Math.round(Math.sqrt(notes.length / 5)))))
   let made = 0
@@ -68,19 +72,19 @@ export async function boardsFrom(at: string): Promise<number> {
     for (const t of new Set(tags)) list.push(graph.add(project + '/tags', t))
     const where = new Map<string, string>(); let x = 0, y = 0, row = 0
     parts.forEach((part, i) => {
-      const shown = part.slice(0, 24), across = Math.min(4, Math.ceil(Math.sqrt(shown.length))), w = across * 260 + 20, h = Math.ceil(shown.length / across) * 180 + 60
+      const shown = part.slice(0, 24), across = Math.min(4, Math.ceil(Math.sqrt(shown.length))), w = across * 320 - 20, h = Math.ceil(shown.length / across) * 230 + 20
       if (x && x + w > 2400) { x = 0; y += row + 80; row = 0 }
       list.push(...commits(graph, `${project}/items/${uuid().slice(0, 12)}`, { kind: 'frame', x, y, w, h, z: i, text: String(named?.groups?.[i] || found[i].slice(0, 3).map(capital).join(', ') || 'Notes').slice(0, 80) }))
       shown.forEach((n, j) => {
         const id = uuid().slice(0, 12); where.set(n.at, id)
-        list.push(...commits(graph, `${project}/items/${id}`, { kind: 'note', of: ref(n.at), x: x + 20 + (j % across) * 260, y: y + 50 + Math.floor(j / across) * 180, w: 240, h: 160, z: 100 + where.size }))
+        list.push(...commits(graph, `${project}/items/${id}`, { kind: 'note', of: ref(n.at), x: x + 30 + (j % across) * 320, y: y + 40 + Math.floor(j / across) * 230, w: 240, h: 160, z: 100 + where.size }))
       })
       x += w + 80; row = Math.max(row, h)
     })
     let arrows = 0
     for (const [note, id] of where) for (const e of graph.at(note + '/links')) {
       const to = where.get((e.value as any)?.['@'])
-      if (to && arrows++ < 60) list.push(...commits(graph, `${project}/items/${uuid().slice(0, 12)}`, { kind: 'arrow', x: 0, y: 0, w: 1, h: 1, z: 1000, from: { x: 0, y: 0, item: id }, to: { x: 0, y: 0, item: to } }))
+      if (to && arrows++ < 60) list.push(...commits(graph, `${project}/items/${uuid().slice(0, 12)}`, { kind: 'arrow', size: 's', color: 'teal', x: 0, y: 0, w: 1, h: 1, z: 1000, from: { x: 0, y: 0, item: id }, to: { x: 0, y: 0, item: to } }))
     }
     for (const n of group) for (const t of [...tags.filter(t => n.terms.has(t)), ...distinct([n], notes, 4, seen).map(tag)].slice(0, 4))
       if (!n.tags.includes(t) && !graph.at(n.at + '/tags').some(e => e.value === t)) list.push(graph.add(n.at + '/tags', t))

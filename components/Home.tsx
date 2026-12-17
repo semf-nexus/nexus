@@ -8,11 +8,12 @@ import { Top } from './App.tsx'
 import { Avatar, Go, Icon } from './ui.tsx'
 
 const LINES: Record<MapLink['why'], [string, string]> = { by: ['#18A8BA', 'made by'], together: ['#4fd0df', 'works on'], follows: ['#ffffff88', 'follows'], reading: ['#e6ba34', 'read the same'] }
-const HOLE = 215
 
 /** Places everything around the middle: alike things pull, all things push, nothing overlaps. The same every time. */
-function place(n: number, near: [number, number, number][], by: [number, number][]) {
-  const at = Array.from({ length: n }, (_, i) => { const a = i * 2.39996, r = HOLE + 40 + 34 * Math.sqrt(i); return { x: Math.cos(a) * r * 1.25, y: Math.sin(a) * r } })
+function place(n: number, near: [number, number, number][], by: [number, number][], wide: number) {
+  // As wide or as tall as what it is looked at on, and around the middle instead of to one side of it.
+  const HOLE = wide < 0.8 ? 170 : 215, kx = Math.min(1.25, Math.max(0.75, wide)), gx = Math.min(3, Math.max(1, 1 / wide)), gy = Math.min(2, Math.max(1, wide))
+  const at = Array.from({ length: n }, (_, i) => { const a = i * 2.39996, r = HOLE + 40 + 34 * Math.sqrt(i); return { x: Math.cos(a) * r * kx, y: Math.sin(a) * r } })
   const rounds = n > 250 ? 140 : 320
   for (let k = 0; k < rounds; k++) {
     const heat = 1 - k / rounds
@@ -20,16 +21,17 @@ function place(n: number, near: [number, number, number][], by: [number, number]
     for (const [i, j, s] of near) pull(i, j, Math.min(1, s * 1.5), 110)
     for (const [i, j] of by) pull(i, j, 0.12, 130)
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const dx = at[j].x - at[i].x, dy = (at[j].y - at[i].y) * 1.15, d2 = dx * dx + dy * dy || 1, d = Math.sqrt(d2); if (d < 118) { const f = (118 - d) / d / 2; at[i].x -= dx * f; at[i].y -= dy * f; at[j].x += dx * f; at[j].y += dy * f } else if (d < 420) { const f = 260 * heat / d2 / d * 3; at[i].x -= dx * f; at[i].y -= dy * f; at[j].x += dx * f; at[j].y += dy * f } }
-    for (const p of at) { const d = Math.hypot(p.x / 1.1, p.y) || 1; if (d < HOLE) { p.x *= HOLE / d; p.y *= HOLE / d } else { p.x *= 1 - 0.006 * heat; p.y *= 1 - 0.006 * heat } }
+    const mx = at.reduce((s, p) => s + p.x, 0) / n * 0.2, my = at.reduce((s, p) => s + p.y, 0) / n * 0.2
+    for (const p of at) { p.x -= mx; p.y -= my; const d = Math.hypot(p.x / (wide < 0.8 ? 0.95 : 1.1), p.y) || 1; if (d < HOLE) { p.x *= HOLE / d; p.y *= HOLE / d } else { p.x *= 1 - 0.006 * gx * heat; p.y *= 1 - 0.006 * gy * heat } }
   }
   return at
 }
 export function Home() {
   const { value: map } = useRun('@public', 'map', {}), me = useMe()
-  const places = useMemo(() => map ? place(map.nodes.length, map.near, map.links.filter(l => l.why === 'by').map(l => [l.from, l.to])) : [], [map])
+  const places = useMemo(() => map ? place(map.nodes.length, map.near, map.links.filter(l => l.why === 'by').map(l => [l.from, l.to]), innerWidth / innerHeight) : [], [map])
   const [cam, setCam] = useState({ x: 0, y: 0, z: 1 }), [over, setOver] = useState<number>(), [held, setHeld] = useState(false), box = useRef<HTMLDivElement>(null), points = useRef(new Map<number, { x: number, y: number }>())
   const size = () => ({ w: box.current?.clientWidth ?? 1000, h: box.current?.clientHeight ?? 700 })
-  useEffect(() => { if (!places.length) return; const { w, h } = size(), far = places.reduce((m, p) => Math.max(m, Math.abs(p.x) / (w / 2 - 80), Math.abs(p.y) / (h / 2 - 85)), 0.1); setCam({ x: 0, y: 0, z: Math.min(1.15, Math.max(0.35, 1 / far)) }) }, [places])
+  useEffect(() => { if (!places.length) return; const { w, h } = size(), far = places.reduce((m, p) => Math.max(m, Math.abs(p.x) / (w / 2 - Math.min(80, w * 0.13)), Math.abs(p.y) / (h / 2 - 85)), 0.1); setCam({ x: 0, y: 0, z: Math.min(1.15, Math.max(0.35, 1 / far)) }) }, [places])
   const zoom = (by: number, x: number, y: number) => setCam(c => {
     const { w, h } = size(), z = Math.min(9, Math.max(0.15, c.z * by)), px = x - w / 2, py = y - h / 2, next = { z, x: c.x + px / c.z - px / z, y: c.y + py / c.z - py / z }
     // Zooming on into a project is going into it.

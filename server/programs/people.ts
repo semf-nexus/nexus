@@ -133,9 +133,13 @@ can({
   }),
   work: async (_, a) => {
     const q = text(a.text, 200); if (q.length < 2) return []
+    if (/^https?:\/\/\S+$/.test(q)) { // An address says itself what it is.
+      const p = doi(q) ? undefined : await preview(q).catch(() => undefined)
+      if (p) return [{ title: text(p.title).replace(/ [-–—|] Wikipedia$/, ''), by: /wikipedia\.org/.test(q) ? '' : text(p.site), url: q, about: text(p.about, 200), image: text(p.image, 500) }]
+    }
     const [books, articles] = await Promise.all([
-      a.kind === 'paper' || a.kind === 'post' ? [] : json(`https://openlibrary.org/search.json?${new URLSearchParams({ q, limit: '5', fields: 'title,author_name,key,cover_i,first_publish_year' })}`).then(x => x.docs as any[], () => []),
-      a.kind === 'paper' ? json(`https://api.crossref.org/works?${new URLSearchParams({ 'query.bibliographic': q, rows: '6', select: 'title,author,DOI,container-title' })}`).then(x => x.message.items as any[], () => []) : [],
+      a.kind === 'paper' || a.kind === 'post' || doi(q) ? [] : json(`https://openlibrary.org/search.json?${new URLSearchParams({ q, limit: '5', fields: 'title,author_name,key,cover_i,first_publish_year' })}`).then(x => x.docs as any[], () => []),
+      doi(q) ? json(`https://api.crossref.org/works/${encodeURIComponent(doi(q)!)}`).then(x => [x.message], () => []) : a.kind === 'paper' ? json(`https://api.crossref.org/works?${new URLSearchParams({ 'query.bibliographic': q, rows: '6', select: 'title,author,DOI,container-title' })}`).then(x => x.message.items as any[], () => []) : [],
     ])
     return [...books.map(b => ({ title: text(b.title), by: (b.author_name ?? []).slice(0, 3).join(', '), url: `https://openlibrary.org${b.key}`, about: String(b.first_publish_year ?? ''), image: b.cover_i ? `https://covers.openlibrary.org/b/id/${b.cover_i}-M.jpg` : '' })),
       ...articles.map(p => ({ title: text(p.title?.[0]), by: (p.author ?? []).slice(0, 3).map((x: any) => `${x.given ?? ''} ${x.family ?? ''}`.trim()).join(', '), url: `https://doi.org/${p.DOI}`, about: text(p['container-title']?.[0]), image: '' }))]

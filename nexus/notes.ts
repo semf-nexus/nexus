@@ -46,3 +46,6 @@ export function fromHtml(html: string, base = ''): { title: string, text: string
 }
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', eacute: 'é', copy: '©' }
 export const unescape = (x: string) => x.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (all, d, h, n) => { const c = d ? +d : h ? parseInt(h, 16) : -1; return c >= 0 ? c <= 0x10ffff ? String.fromCodePoint(c) : '' : NAMED[n] ?? all })
+
+/** Without the heading that only says the title again. */
+export const untitled = (text: string, title: unknown) => { const m = /^\s*#\s+(.+?)\s*#*\s*(?:\n|$)/.exec(text); return m && m[1] === title ? text.slice(m[0].length) : text }

@@ -69,7 +69,7 @@ export async function settled(ms = 120_000) { for (const until = Date.now() + ms
 quiet('embed', 500, embedAll)
 
 // ---- What is indexed: where, and as what ----
-const value = (at: string) => graph.at(at).map(x => text(x.value)).values.filter(Boolean)
+const value = (at: string) => [...new Set(graph.at(at).map(x => text(x.value)).values.filter(Boolean))]
 const again = (at: string, f: () => void) => quiet('index ' + at, 250, f)
 const note = (at: string) => index(at, 'note', value(at + '/title')[0] ?? '', [value(at + '/content/text').join('\n\n'), value(at + '/tags').map(x => '#' + x).join(' ')].filter(Boolean).join('\n\n'))
 const project = (at: string) => index(at, 'project', value(at + '/title')[0] ?? '', [value(at + '/about').join('\n\n'), value(at + '/tags').map(x => '#' + x).join(' ')].filter(Boolean).join('\n\n'))
@@ -110,7 +110,7 @@ export async function find(query: string, may: (at: string) => boolean, o: { wit
   const ok = (at: string) => { let x = seen.get(at); if (x === undefined) seen.set(at, x = (!o.within || under(at, o.within)) && may(at)); return x }
   const scores = new Map<number, number>()
   const rank = (ids: number[], weight: number) => ids.forEach((id, i) => scores.set(id, (scores.get(id) ?? 0) + weight / (30 + i)))
-  const terms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].slice(0, 24)
+  const every = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])], telling = every.filter(x => words(x).length || /\d/.test(x)), terms = (telling.length ? telling : every).slice(0, 24)
   if (terms.length) {
     const ids: number[] = []
     for (const row of db.prepare('select rowid id from passage_words where passage_words match ? order by bm25(passage_words, 4, 1)').iterate(terms.map((x, i) => `"${x}"${i === terms.length - 1 ? '*' : ''}`).join(' OR ')) as Iterable<any>) {
@@ -121,7 +121,7 @@ export async function find(query: string, may: (at: string) => boolean, o: { wit
   }
   try {
     const [q] = await embed([query]), near: [number, number][] = []
-    const least = embedding === 'words' ? 0.08 : 0.2
+    const least = embedding === 'words' ? 0.12 : 0.2
     for (const p of held.values()) if (p.vector) { const s = dot(q, p.vector); if (s > least && ok(p.at)) near.push([p.id, s]) }
     rank(near.sort((a, b) => b[1] - a[1]).slice(0, 150).map(x => x[0]), embedding === 'words' ? 0.6 : 1.2)
   } catch (e) { log('search by meaning:', (e as Error).message) }

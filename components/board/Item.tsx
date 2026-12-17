@@ -1,6 +1,7 @@
 'use client'
 import { memo, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { fileUrl, type Project } from '../../nexus/Nexus.ts'
+import { untitled } from '../../nexus/notes.ts'
 import { nexus, ray, safe, useLoaded, useRay } from '../client.ts'
 import { Access, Avatar, Icon, Who, picture } from '../ui.tsx'
 import { Markdown } from '../Markdown.tsx'
@@ -11,7 +12,7 @@ import { Cover, STATUS } from '../Reading.tsx'
 import { COLORS, STROKE, TEXT, boundary, dashes, ends, fit, isLine, smooth, views, type Point, type View } from './geometry.ts'
 
 export const Drawn = memo(function Drawn({ v, a, b }: { v: View, a: Point, b: Point }) {
-  const c = COLORS[v.color], w = STROKE[v.size], pad = w * 5 + 10, x = Math.min(a.x, b.x) - pad, y = Math.min(a.y, b.y) - pad, r = Math.atan2(b.y - a.y, b.x - a.x), head = w * 2.4 + 6, d = `M${a.x - x} ${a.y - y}L${b.x - x} ${b.y - y}`
+  const c = COLORS[v.color], w = STROKE[v.size], pad = w * 5 + 10, x = Math.min(a.x, b.x) - pad, y = Math.min(a.y, b.y) - pad, r = Math.atan2(b.y - a.y, b.x - a.x), head = Math.min(w * 2.4 + 6, Math.hypot(b.x - a.x, b.y - a.y) * 0.5), d = `M${a.x - x} ${a.y - y}L${b.x - x} ${b.y - y}`
   return <svg className="item" data-id={v.id} style={{ left: x, top: y, zIndex: v.z, width: Math.abs(a.x - b.x) + pad * 2, height: Math.abs(a.y - b.y) + pad * 2, pointerEvents: 'none', overflow: 'visible' }}>
     <path d={d} stroke="transparent" strokeWidth={w + 14} style={{ pointerEvents: v.locked ? 'none' : 'stroke' }} /><path d={d} stroke={c} strokeWidth={w} strokeLinecap="round" strokeDasharray={dashes(v.dash, w)} />
     {v.kind === 'arrow' && <path d={`M${b.x - x - Math.cos(r - 0.45) * head} ${b.y - y - Math.sin(r - 0.45) * head}L${b.x - x} ${b.y - y}L${b.x - x - Math.cos(r + 0.45) * head} ${b.y - y - Math.sin(r + 0.45) * head}`} fill="none" stroke={c} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" />}
@@ -67,7 +68,7 @@ function Hidden({ what }: { what: string }) { return <div className="cardy"><div
 function NoteCard({ at, active, px }: { at: string, active?: boolean, px: number }) {
   const n = useRay(at, 1), near = px > 110, c = useRay(near ? at + '/content' : '', 1), resolve = useResolve(near ? at : ''), loaded = useLoaded(at)
   if (loaded && !n.title.one) return <Hidden what="A note" />
-  return <div className="cardy"><header><Icon name="note" /><span className="cut">{n.title.one}</span></header><div className={'in' + (active ? ' scrolls' : '')}>{near && (c.file.one && !c.text.one ? <img src={fileUrl(at + '/content/file')} alt="" style={{ maxWidth: '100%' }} draggable={false} /> : <Markdown text={String(c.text.one ?? '').slice(0, active ? 1e5 : 1500)} resolve={resolve} />)}</div></div>
+  return <div className="cardy"><header><Icon name="note" /><span className="cut">{n.title.one}</span></header><div className={'in' + (active ? ' scrolls' : '')}>{near && (c.file.one && !c.text.one ? <img src={fileUrl(at + '/content/file')} alt="" style={{ maxWidth: '100%' }} draggable={false} /> : <Markdown text={untitled(String(c.text.one ?? ''), n.title.one).slice(0, active ? 1e5 : 1500)} resolve={resolve} />)}</div></div>
 }
 function ReadingCard({ at }: { at: string }) {
   const r = useRay(at, 1), loaded = useLoaded(at), w = r.wikipedia.one, title = String(r.title.one ?? ''); if (loaded && !title) return <Hidden what="Something read" />
