@@ -28,6 +28,8 @@ export type Player = {
 /** A Space: bounded from outside, infinite inside. A project is one, and may hold others. */
 export type Project = {
   title: string, about: string, tags: string, draft: boolean
+  /** What it looks like from afar: a file of its own, where a picture is, or its address. `false` is none. Without anyone choosing it is the first picture put in it. */
+  icon: File | Ref | string | false
   /** When it began, kept once its title is written again: what order projects lie in. */
   made: number
   items: Each<Item>
@@ -59,7 +61,9 @@ export type Answer = { text: string, sources: Found[], model: string }
 export type Comment = { x: number, y: number, text: string, resolved: boolean, replies: Each<{ text: string }> }
 
 export type Import = {
-  kind: string, title: string, url: string
+  /** The project it was put in. Without one it lies on its owner's own place. */
+  on: Ref
+  kind: string, title: string, url: string, icon: File | Ref | string | false
   status: string, error: string, count: number, revision: string
   /** What is being done, in words; when it was last the same as where it came from; how many notes that no longer has, when so many are gone that it is asked about. */
   doing: string, synced: number, missing: number
@@ -132,6 +136,8 @@ export type Programs = {
   pictures: (a: { files: [string, string][] }) => [string, string][]
   indexed: (a: { topics?: boolean, sure?: boolean }) => null
   topics: (a: { again?: boolean }) => { count: number }
+  /** Puts an import in a project; with nothing said, back on one's own place. */
+  into: (a: { into: string }) => null
   history: (a: {}) => { when: number, who: string, count: number, what: string[] }[]
   restore: (a: { when: number }) => { count: number }
   backlinks: (a: {}) => { at: string, title: string, kind: string }[]

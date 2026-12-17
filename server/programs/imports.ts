@@ -4,10 +4,10 @@ import { createHash, randomBytes } from 'node:crypto'
 import { closeSync, fstatSync, openSync, readSync, rmSync } from 'node:fs'
 import { statfs } from 'node:fs/promises'
 import { join } from 'node:path'
-import { allows } from '../../ray/Access.ts'
+import { allows, mayCommit } from '../../ray/Access.ts'
 import { commits, ref } from '../../ray/Ray.ts'
 import type { Commit } from '../../ray/Graph.ts'
-import { uuid } from '../../ray/Location.ts'
+import { uuid, valid } from '../../ray/Location.ts'
 import { entries } from '../../nexus/archive.ts'
 import { fromHtml, isImage, isNote, isPart, mark, parse } from '../../nexus/notes.ts'
 import { isDocument, typeOf } from '../../nexus/files.ts'
@@ -327,6 +327,15 @@ function before(who: string, kind: string, title: string, files: Set<string>): s
 const LOCAL = new Set(['obsidian', 'files', 'notion-export'])
 /** Files being read from someone's computer: which there are, and which page each is. */
 const reading = new Map<string, { pages: Pages, files: Set<string>, whole: boolean, changed: number }>()
+const onOf = (at: string) => (graph.at(at + '/on').one?.value as any)?.['@'] as string | undefined
+const shownOn = (project: string, at: string) => graph.children(project + '/items').map(x => `${project}/items/${x}`).filter(x => (graph.at(x + '/of').one?.value as any)?.['@'] === at)
+// Its card is what says where it is: put in a project it is there, and taken away from there it is on one's own place again.
+store.follow(c => {
+  const m = /^(.*\/projects\/[^/]+)\/items\/[^/]+\/of$/.exec(c.at), of = (c.add?.[0]?.value as any)?.['@'] as string | undefined
+  if (m && of && /^@[^/]+\/notes\/[^/]+$/.test(of) && of.startsWith(c.who + '/') && graph.has(of + '/kind') && !graph.has(of + '/on')) return void store.commit(graph.set(of + '/on', ref(m[1])))
+  if (!c.at.includes('/projects/') || !c.drop && !(c.remove?.length && /\/(title|of|kind)$/.test(c.at))) return
+  for (const who of graph.children('')) for (const at of imports(who, () => true)) { const on = onOf(at); if (on && (on === c.at || on.startsWith(c.at + '/') || c.at.startsWith(on + '/')) && (!graph.has(on + '/title') || !shownOn(on, at).length)) store.commit(graph.drop(at + '/on')) }
+})
 const mine = (caller: { me?: string }, at: string) => /^@[^/]+\/notes\/[^/]+$/.test(at) && allows(graph, caller as any, at, '=')
 can({
   import: async ({ caller }, a) => {
@@ -345,6 +354,21 @@ can({
     if (token) store.commit({ ...graph.set(`${caller.me}/secret/${at.split('/').pop()}`, token), who: caller.me })
     void inLine('import ' + caller.me, () => run(at, a.topics !== false, true))
     return { at }
+  },
+  into: ({ at, caller }, a) => {
+    if (!mine(caller, at) || !graph.has(at + '/kind')) throw new Error('That isn\'t yours')
+    const to = text(a.into, 1500), was = onOf(at), list: Commit[] = []; if (to === (was ?? '') && (!to || shownOn(to, at).length)) return null
+    if (to && (!valid(to) || !/\/projects\/[^/]+$/.test(to) || !graph.has(to + '/title'))) throw new Error('There is no such project')
+    if (to) {
+      // Beside what is there already.
+      const all = graph.children(to + '/items').map(x => `${to}/items/${x}`).filter(x => graph.has(x + '/kind')), n = (x: string, k: string) => Number(graph.at(`${x}/${k}`).one?.value) || 0
+      const right = Math.max(...all.map(x => n(x, 'x') + n(x, 'w'))), top = Math.min(...all.map(x => n(x, 'y'))), item = `${to}/items/${uuid().slice(0, 12)}`
+      list.push(...commits(graph, item, { kind: 'space', of: ref(at), x: all.length ? right + 60 : -260, y: all.length ? top : -175, w: 520, h: 350, z: Math.max(0, ...all.map(x => n(x, 'z'))) + 1 }))
+    }
+    if (list.some(c => !mayCommit(graph, caller, c))) throw new Error('You can\'t change that project')
+    if (was) list.push(...shownOn(was, at).map(x => graph.drop(x)).filter(c => mayCommit(graph, caller, c)))
+    list.push(to ? graph.set(at + '/on', ref(to)) : graph.drop(at + '/on'))
+    store.commit(...list.map(c => ({ ...c, who: caller.me }))); return null
   },
   sync: ({ caller }, a) => {
     if (!caller.me) throw new Error('Log in first')

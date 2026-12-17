@@ -10,7 +10,7 @@ import { draw, NEAR } from './Field.tsx'
 
 const XHTML = 'http://www.w3.org/1999/xhtml'
 /** Only to work with, so not in a picture. */
-const TOOLS = '.btn, .suggested, .act, .versions, .access, .portrait > span:last-child, .world > .edge'
+const TOOLS = '.btn, .picture .over, .suggested, .act, .versions, .access, .portrait > span:last-child, .world > .edge'
 const wait = (ms: number) => new Promise(f => setTimeout(f, ms))
 const read = (blob: Blob) => new Promise<string>((f, fail) => { const r = new FileReader(); r.onload = () => f(r.result as string); r.onerror = fail; r.readAsDataURL(blob) })
 const held = new Map<string, Promise<string | undefined>>()

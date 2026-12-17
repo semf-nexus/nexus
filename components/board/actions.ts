@@ -93,7 +93,13 @@ async function sized(file: File): Promise<Dropped> {
     return { file, w: 320, h: 240, text: (/^\s*#\s/.test(x.text) ? x.text : `# ${title}\n\n${x.text}`).slice(0, 1e6) }
   }
   const type = typeOf(file.name, file.type)
-  if (type.startsWith('image/')) { const b = await createImageBitmap(file).catch(() => undefined); if (b) { const s = Math.min(1, 560 / Math.max(b.width, b.height)); return { file, w: b.width * s, h: b.height * s } } return { file, w: 320, h: 240 } }
+  if (type.startsWith('image/')) {
+    const svg = /svg/.test(type), i = new Image(), from = URL.createObjectURL(new Blob([file], { type })); i.src = from; await i.decode().catch(() => {}); URL.revokeObjectURL(from); let w = i.naturalWidth, h = i.naturalHeight
+    // Without a size of its own, a drawing has the shape of what it draws.
+    if (svg) { const head = /<svg\b[^>]*>/i.exec(await file.text())?.[0] ?? '', box = /viewBox\s*=\s*["']\s*[-\d.e]+[\s,]+[-\d.e]+[\s,]+([\d.e]+)[\s,]+([\d.e]+)/i.exec(head); if (box && (!w || !h || !/\swidth\s*=\s*["']\s*[\d.]+(px)?\s*["']/i.test(head))) { w = +box[1]; h = +box[2] } }
+    if (!w || !h) return { file, w: 320, h: 240 }
+    const s = svg ? Math.min(360 / Math.max(w, h), 4) : Math.min(1, 560 / Math.max(w, h)); return { file, w: w * Math.max(s, svg ? 120 / Math.max(w, h) : 0), h: h * Math.max(s, svg ? 120 / Math.max(w, h) : 0) }
+  }
   if (/pdf|epub|ebook|djvu|postscript/.test(type)) return { file, w: 300, h: 424 }
   if (/officedocument|opendocument|msword|^text/.test(type)) return { file, w: 300, h: 360 }
   return { file, w: 320, h: /^audio/.test(type) ? 100 : /^video/.test(type) ? 240 : 110 }

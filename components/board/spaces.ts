@@ -17,7 +17,9 @@ export const isBio = (at: string) => /^@[^/]+\/about$/.test(at)
 export const PIECES = ['words', 'sites', 'similar', 'projects', 'reading']
 /** Where who may see what one puts there oneself is said. */
 export const own = (at: string) => isPlayer(at) ? at + '/items' : at
-export const above = (at: string): string | undefined => at === '' ? undefined : isPlayer(at) ? '' : isVault(at) || isBio(at) ? at.split('/')[0] : at.split('/').slice(0, -2).join('/')
+/** The project an import was put in. */
+export const onOf = (at: string) => isVault(at) ? (nexus.graph.at(at + '/on').one?.value as any)?.['@'] as string | undefined : undefined
+export const above = (at: string): string | undefined => at === '' ? undefined : isPlayer(at) ? '' : onOf(at) ? onOf(at) : isVault(at) || isBio(at) ? at.split('/')[0] : at.split('/').slice(0, -2).join('/')
 export const titleOf = (g: Graph, at: string) => at === '' ? NAME : isBio(at) ? g.has(at.split('/')[0] + '/name') ? 'About' : '' : String(g.at(at + '/title').one?.value ?? g.at(at + '/name').one?.value ?? (isVault(at) && g.has(at + '/kind') ? String(g.at(at + '/url').one?.value ?? '').replace(/^https?:\/\/(www\.)?/, '') || 'Import' : ''))
 
 /** An address, as a Space and what to look at in it. */
@@ -93,7 +95,7 @@ function player(g: Graph, at: string): View[] {
   const projects = g.children(at + '/projects').map(x => `${at}/projects/${x}`).filter(x => g.has(x + '/title')).sort((a, b) => made(g, a) - made(g, b) || (a < b ? -1 : 1)), n = projects.length, across = Math.min(4, n)
   const spot = (i: number) => ({ x: 460 + i % across * STEP.x, y: Math.floor(i / across) * STEP.y, ...CARD })
   projects.forEach((p, i) => out.push(item(at, 'p-' + p.split('/').pop(), { kind: 'space', of: p, ...spot(i) })))
-  const imports = g.children(at + '/notes').map(x => `${at}/notes/${x}`).filter(x => g.has(x + '/kind')), reads = g.children(at + '/reading').some(x => g.has(`${at}/reading/${x}/title`))
+  const imports = g.children(at + '/notes').map(x => `${at}/notes/${x}`).filter(x => g.has(x + '/kind') && !g.has(x + '/on')), reads = g.children(at + '/reading').some(x => g.has(`${at}/reading/${x}/title`))
   // With nothing here yet but who one is: where to begin.
   if (mine && !n && !imports.length && !reads && !g.children(at + '/items').some(x => x !== 'about' && g.has(`${at}/items/${x}/kind`))) return [...out, item(at, 'bring', { text: 'bring', x: 0, y: high + 24, w: 420, h: 150, locked: true })]
   if (mine || reads) out.push(item(at, 'reading', { text: 'reading', x: 460 + across * STEP.x, y: 0, w: 500, h: 0 }))

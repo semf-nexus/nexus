@@ -28,6 +28,9 @@ export function Go({ to, children, ...rest }: { to: string, children: ReactNode,
   return <a href={to} {...rest} onClick={(e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); rest.onClick?.(); go(to) }}>{children}</a>
 }
 export const picture = (x: unknown, at: string) => typeof x === 'string' ? safe(x) : x && typeof x === 'object' && 'file' in x ? `${fileUrl(at)}?${(x as File).file.slice(0, 8)}` : undefined
+/** What a project or import looks like from afar. */
+export const iconUrl = (x: unknown, at: string) => { const of = (x as any)?.['@']; return typeof of === 'string' ? fileUrl(of) : picture(x, at + '/icon') }
+export function Logo({ src, children }: { src?: string, children?: ReactNode }) { const [bad, set] = useState(false); useEffect(() => set(false), [src]); return safe(src) && !bad ? <img className="logo" src={safe(src)} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => set(true)} /> : children }
 export function Avatar({ src, name, size = 28 }: { src?: string, name: string, size?: number }) {
   const [bad, set] = useState(false); useEffect(() => set(false), [src])
   const style = { width: size, height: size, fontSize: size * 0.45 }

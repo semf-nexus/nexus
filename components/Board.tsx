@@ -2,7 +2,7 @@
 // A Space from inside. Everything is drawn in its own coordinates; the camera says which part of them is seen. Zooming far
 // enough into a Space on it makes that one the world, with the camera where it looks exactly the same; and back out again.
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as Pointing } from 'react'
-import { commits } from '../ray/Ray.ts'
+import { commits, ref } from '../ray/Ray.ts'
 import type { Found, Import, Project } from '../nexus/Nexus.ts'
 import { nearness, go, nexus, ray, step, travel, useLoaded, useMe, useRay, useRun, useVersion, uuid } from './client.ts'
 import { Top } from './App.tsx'
@@ -10,13 +10,13 @@ import { Access, Avatar, Dialog, Edit, Go, Icon, Menu, Tags, Who, ago, picture }
 import { Share } from './Share.tsx'
 import { AddReading, onShelf, where } from './Reading.tsx'
 import { Follow, keep, rename } from './board/projects.tsx'
-import { PANELS } from './board/Panel.tsx'
+import { Emblem, PANELS } from './board/Panel.tsx'
 import { Drawn, Thing } from './board/Item.tsx'
 import { COLORS, STROKE, around, boundary, bounds, centre, ends, fit, isLine, smooth, thin, touch, views, within, type Box, type Camera, type Point, type View } from './board/geometry.ts'
 import { align, change, copy, drop, make, order, paste, piece, place, put, remove, type Fields } from './board/actions.ts'
 import { save } from './board/picture.tsx'
 
-import { above as outside, arriving, cameras, home, isBio, isPlayer, isProject, isVault, laid, own, parents, PIECES, relations, route, see, titleOf, unfold, unfolded, waysOf } from './board/spaces.ts'
+import { above as outside, arriving, cameras, home, isBio, isPlayer, isProject, isVault, laid, own, parents, PIECES, relations, route, see, titleOf, unfold, unfolded, waysOf, onOf } from './board/spaces.ts'
 import { Field, NEAR, regionAt, thingAt } from './board/Field.tsx'
 import { finding, WAYS } from './board/ways.ts'
 import { DOING } from './Notes.tsx'
@@ -329,8 +329,12 @@ function Inside({ at, open }: { at: string, open?: string }) {
   useEffect(() => {
     if (!may || !loaded || size.w < 2) return
     const take = (files: File[]) => void drop(at, files, middle(), { free: true, hidden: !!person, there: (ids, b) => { setTool('select'); pick(new Set(ids)); fly(look(b, 1.15)); nexus.say(`${ids.length === 1 ? 'Added' : `${ids.length} files added`} to ${person ? 'your place. Only you can see ' + (ids.length === 1 ? 'it' : 'them') : `“${name}”`}`) } }).catch(e => nexus.say(e.message))
-    travel.put = take; const had = travel.waiting; if (had) { travel.waiting = undefined; take(had) }
-    return () => { if (travel.put === take) travel.put = undefined }
+    const put = travel.put = (files: File[], into: string) => { if (into !== at) return false; take(files); return true }, had = travel.waiting; if (had?.into === at) { travel.waiting = undefined; take(had.files) }
+    return () => { if (travel.put === put) travel.put = undefined }
+  })
+  useEffect(() => {
+    const is = (x?: string): string | undefined => !x ? undefined : isVault(x) ? is(onOf(x)) : isProject(x) && !isBio(x) && nexus.may(x) ? x : undefined
+    const into = travel.into = () => is(some.length === 1 && some[0].kind === 'space' ? some[0].of : undefined) ?? is(at); return () => { if (travel.into === into) travel.into = undefined }
   })
   const middle = () => world({ x: size.w / 2, y: size.h / 2 }), m = mode.current, crumbs = trail(at), panelled = some.some(v => v.kind === 'panel'), over__ = over_ ?? (field && picked.size === 1 ? [...picked][0] : undefined), lines = over__ && !field && m?.kind !== 'pan' ? relations(nexus.graph, at, over__) : [], lit = lines.length ? new Set([over__!, ...lines.flatMap(l => [l.from, l.to])]) : undefined, pointed = at === '' && over_ ? home.map?.nodes[home.index.get(over_) ?? -1] : undefined, zoomed = c.z * 10, people = [...nexus.people.values()].filter(p => p.at === at && Date.now() - p.seen < 60_000)
   const gap = 24 * 2 ** Math.round(Math.log2(1 / c.z)) * c.z, lined = some.length === 1 && isLine(some[0]) ? some[0] : undefined, styled = some.length ? some.filter(v => STYLED.some(() => ['text', 'sticky', 'rectangle', 'ellipse', 'diamond', 'draw', 'line', 'arrow', 'frame'].includes(v.kind))) : []
@@ -378,6 +382,7 @@ function Inside({ at, open }: { at: string, open?: string }) {
       {may && <><button onClick={act.double}>Duplicate<kbd>Ctrl D</kbd></button><button onClick={() => order(at, picked, true)}>To the front<kbd>]</kbd></button><button onClick={() => order(at, picked, false)}>To the back<kbd>[</kbd></button>{some.length > 1 && <button onClick={act.group}>{some.every(v => v.group && v.group === some[0].group) ? 'Ungroup' : 'Group'}<kbd>Ctrl G</kbd></button>}<button onClick={act.lock}>{some[0].locked ? 'Unlock' : 'Lock'}</button>
         {some.length > 1 && <div className="seg" style={{ padding: '4px 6px' }}>{[['left', '⇤'], ['centre', '↔'], ['right', '⇥'], ['top', '⤒'], ['middle', '↕'], ['bottom', '⤓'], ['across', '⋯'], ['down', '⋮'], ['grid', '▦']].map(([h, s]) => <button key={h} title={`Align: ${h}`} style={{ padding: '3px 0', textAlign: 'center' }} onClick={() => align(at, some, h)}>{s}</button>)}</div>}
         {some.length === 1 && some[0].kind === 'question' && <><button onClick={() => answered(some[0].id)}>Ask again</button><button onClick={() => change(at, [[some[0].id, { standing: !some[0].standing }]])}>{some[0].standing ? 'Stop keeping it up to date' : 'Keep its answer up to date'}</button></>}</>}
+      {may && (project || vault) && !bio && some.length === 1 && some[0].kind === 'image' && (some[0].file?.file || some[0].url) && <button onClick={() => { ray(at).icon.set(some[0].file?.file ? ref(some[0].at + '/file') : some[0].url!); nexus.say('This is its icon now') }}>Use as the icon</button>}
       <button onClick={() => save(at, some, 'png')}>Save as PNG</button>{may && <><hr /><button className="bad-text" onClick={act.remove}>Remove<kbd>Del</kbd></button></>}</> : <>{may && navigator.clipboard && <button onClick={() => void navigator.clipboard.readText().then(t => { const d = new DataTransfer(); d.setData('text/plain', t); clipboard.current?.(new ClipboardEvent('paste', { clipboardData: d })) }, () => nexus.say('Use Ctrl V to paste'))}>Paste<kbd>Ctrl V</kbd></button>}<button onClick={act.all}>Select all<kbd>Ctrl A</kbd></button><button onClick={() => fly(whole(edge))}>See all of it</button><button onClick={() => save(at, all, 'png')}>Save all of it as PNG</button>{mayTalk && <button onClick={() => { const r = box.current!.getBoundingClientRect(); setComment(world({ x: menu.x - r.left, y: menu.y - r.top })) }}>Comment here</button>}</>}</div>}
     {pane && <aside className="pane"><header><span className="grow">{pane === 'history' ? 'History' : 'About'}</span><button className="btn bare" aria-label="Close" onClick={() => setPane(undefined)}><Icon name="close" /></button></header><div className="in">{pane === 'history' ? <History at={at} /> : <About at={at} may={may} />}</div></aside>}
     {share && <Share at={own(at)} board={project} close={() => setShare(false)} />}{insert === 'find' && <Insert close={() => setInsert(undefined)} put={f => pick(new Set([put(at, f, middle())]))} />}{(insert === 'reading' || insert === 'shelf') && me && <AddReading at={me} close={() => setInsert(undefined)} done={insert === 'reading' ? r => put(at, r, middle()) : undefined} />}{insert === 'pieces' && me && <Pieces all={all} close={() => setInsert(undefined)} put={x => { const id = piece(at, x, middle()); setTool('select'); pick(new Set([id])); setTimeout(() => { const v = views(nexus.graph, at).find(v => v.id === id); if (v) fly(read(v)) }, 350) }} show={v => { pick(new Set([v.id])); fly(read(v)) }} />}{naming && <Name at={naming} close={() => setName(undefined)} />}</>
@@ -386,7 +391,7 @@ const on = (v: Box, c: Camera) => ({ left: (v.x - c.x) * c.z - 2, top: (v.y - c.
 const hue = (id: string) => { let h = 0; for (const x of id) h = (h * 31 + x.charCodeAt(0)) % 360; return `hsl(${h} 70% 68%)` }
 /** An end that holds on to something moves with that; one that doesn't, with the line. */
 const shift = (e: View['from'], dx: number, dy: number, _: Map<string, View>) => ({ ...e, x: e.x + dx, y: e.y + dy })
-function trail(at: string) { if (!at) return []; const parts = at.split('/'), out = [{ at: parts[0], name: parts[0] }]; for (let i = 2; i < parts.length; i += 2) { const x = parts.slice(0, i + 1).join('/'); out.push({ at: x, name: String(nexus.graph.at(x + '/title').one?.value ?? '…') }) } if (isBio(at)) out.push({ at, name: 'About' }); return out }
+function trail(at: string): { at: string, name: string }[] { if (!at) return []; const on = onOf(at); if (on) return [...trail(on), { at, name: titleOf(nexus.graph, at) || '…' }]; const parts = at.split('/'), out = [{ at: parts[0], name: parts[0] }]; for (let i = 2; i < parts.length; i += 2) { const x = parts.slice(0, i + 1).join('/'); out.push({ at: x, name: String(nexus.graph.at(x + '/title').one?.value ?? '…') }) } if (isBio(at)) out.push({ at, name: 'About' }); return out }
 
 function Style({ now, set }: { now: (k: string) => string, set: (k: string, x: string) => void }) {
   const Seg = ({ k, all }: { k: string, all: [string, React.ReactNode][] }) => <div className="seg">{all.map(([x, label]) => <button key={x} title={x} className={now(k) === x ? 'on' : ''} onClick={() => set(k, x)}>{label}</button>)}</div>
@@ -436,6 +441,7 @@ function History({ at }: { at: string }) {
 function About({ at, may }: { at: string, may: boolean }) {
   const it = useRay(at, 1), people = useRun(at, 'followers', {}), back = useRun(at, 'backlinks', {}), related = useRun(at, 'related', {})
   return <><Edit value={it.title.one ?? ''} set={x => x && rename(at, x)} may={may}><b style={{ font: '24px var(--title)', color: '#fff' }}>{it.title.one}</b></Edit><div style={{ margin: '8px 0 14px' }}><Edit value={it.about.one ?? ''} set={x => x ? it.about.set(x) : it.about.remove()} may={may} many placeholder="What is it about?"><span className="dim">{it.about.one}</span></Edit></div><Tags at={at} may={may} />
+    {(may || !!it.icon.one) && <Emblem at={at} may={may} />}
     <h3 className="small dim" style={{ marginTop: 24 }}>By</h3><Who at={at.split('/')[0]} />{!!people.value?.length && <><h3 className="small dim">Followed by</h3><div className="flex wrap">{people.value.map(p => <Who key={p.at} at={p.at} />)}</div></>}{!!related.value?.length && <><h3 className="small dim">Might care about this</h3><div className="flex wrap">{related.value.map(p => <Who key={p.at} at={p.at} />)}</div></>}{!!back.value?.length && <><h3 className="small dim">Shown in</h3>{back.value.map(b => <div key={b.at}><Go className="link" to={'/' + b.at}>{b.title}</Go></div>)}</>}</>
 }
 function Insert({ close, put }: { close: () => void, put: (at: string) => void }) {

@@ -10,7 +10,8 @@ import { Messages } from './Discord.tsx'
 import { Share } from './Share.tsx'
 import { FileView } from './Files.tsx'
 import { typeOf } from '../nexus/files.ts'
-import { laid, see } from './board/spaces.ts'
+import { laid, see, isBio, isProject, onOf, titleOf } from './board/spaces.ts'
+import { Emblem } from './board/Panel.tsx'
 import { finding, WAYS } from './board/ways.ts'
 import { hue } from './board/Field.tsx'
 
@@ -20,19 +21,21 @@ const KINDS: Record<string, { name: string, about: string, ask?: string, token?:
   notion: { name: 'Notion', about: 'Directly, or an export', token: 'Integration token', hint: 'In Notion: Settings → Connections → Develop integrations, make an internal one, and add it to the pages to import (··· → Connections). What changes there changes here within ten minutes. Or export as “Markdown & CSV” and choose the .zip under Files.' },
   website: { name: 'Website', about: 'All of its pages', ask: 'https://…', hint: 'Up to 200 pages, following its links and respecting its robots.txt. Looked at again daily. To only show a site, paste its address on a board.' },
   feed: { name: 'Blog or feed', about: 'RSS: Substack, Medium, …', ask: 'https://…', hint: 'New posts are added within hours.' },
-  files: { name: 'Files', about: 'Onto the board you are at', files: 'files', hint: 'Notes, PDFs, ebooks, images, anything: they are put on the board you are at. A .zip (a Notion, Logseq, Bear or Roam export), or more than a hundred at once, becomes a Space of its own.' },
+  files: { name: 'Files', about: 'Notes, PDFs, images, a .zip', files: 'files', hint: 'Notes, PDFs, ebooks, images, anything: they are put on the board itself. A .zip (a Notion, Logseq, Bear or Roam export), or more than a hundred at once, becomes a Space of its own.' },
 }
 const LINKED = 'It stays linked: what you change in Obsidian changes here by itself while this site is open in this browser, and is caught up with when you come back. Your vault itself is only read, never written to. A vault on GitHub can be linked as a repository instead: that also goes on while you are away.'
 const UNLINKED = 'This browser can read a folder only once. Choose it again to bring it up to date, or use Chrome or Edge to keep it linked. A vault on GitHub can be linked as a repository, and then stays up to date by itself.'
 const NAMES = { obsidian: 'Obsidian', files: 'Files' } as Record<string, string>
 export type Given = Awaited<ReturnType<typeof dropped>>
 export function Import({ at, close, given }: { at: string, close: () => void, given?: Given }) {
-  const [kind, setKind] = useState('obsidian'), [source, setSource] = useState(''), [token, setToken] = useState(''), [topics, setTopics] = useState(true), [busy, setBusy] = useState(''), [over, setOver] = useState(false), input = useRef<HTMLInputElement>(null), k = KINDS[kind]
+  const [kind, setKind] = useState('obsidian'), [source, setSource] = useState(''), [token, setToken] = useState(''), [topics, setTopics] = useState(true), [busy, setBusy] = useState(''), [over, setOver] = useState(false), input = useRef<HTMLInputElement>(null), k = KINDS[kind], [into, setInto] = useState(() => travel.into?.() ?? at)
   useRay(at + '/notes', 2)
-  const done = (x: { at: string, had?: boolean, changed?: number }) => { setBusy(''); close(); if (x.had) nexus.say(x.changed ? 'You had this already: it is brought up to date' : 'You had this already, and nothing changed'); go('/' + x.at) }, fail = (e: Error) => { setBusy(''); if (e.name !== 'AbortError') nexus.say(e.message) }
+  // A project, or the project of the import one is in.
+  const project = isProject(into) && !isBio(into) ? into : onOf(into)
+  const done = async (x: { at: string, had?: boolean, changed?: number }) => { if (project) await nexus.run(x.at, 'into', { into: project }).catch(e => nexus.say(e.message)); setBusy(''); close(); if (x.had) nexus.say(x.changed ? 'You had this already: it is brought up to date' : 'You had this already, and nothing changed'); go('/' + x.at) }, fail = (e: Error) => { setBusy(''); if (e.name !== 'AbortError') nexus.say(e.message) }
   const start = (found: Found[], as = kind) => {
     if (isLoose(found)) {
-      setBusy('Reading…'); return void Promise.all(found.map(async f => { const b = await f.file(); return new File([b], f.path, { type: typeOf(f.path, b.type) }) })).then(all => { setBusy(''); close(); if (travel.put) return travel.put(all); travel.waiting = all; go('/' + at) }, fail)
+      setBusy('Reading…'); return void Promise.all(found.map(async f => { const b = await f.file(); return new File([b], f.path, { type: typeOf(f.path, b.type) }) })).then(all => { setBusy(''); close(); if (travel.put?.(all, into)) return; travel.waiting = { files: all, into }; go('/' + into) }, fail)
     }
     const tops = new Set(found.map(f => f.path.split('/')[0])), folder = tops.size === 1 && found.some(f => f.path.includes('/')) ? [...tops][0] : found.length === 1 ? found[0].path.replace(/\.\w+$/, '') : 'Files', strip = found.every(f => f.path.startsWith(folder + '/')), zip = found.some(f => /\.zip$/i.test(f.path))
     setBusy('Reading…'); bring(as === 'obsidian' ? 'obsidian' : 'files', folder, strip ? found.map(f => ({ ...f, path: f.path.slice(folder.length + 1) })) : found, { topics, whole: strip || zip && found.length === 1, say: setBusy }).then(done, fail)
@@ -44,7 +47,8 @@ export function Import({ at, close, given }: { at: string, close: () => void, gi
   return <div onDragOver={e => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={e => { e.preventDefault(); setOver(false); void dropped(e.dataTransfer).then(take) }}>
     <p className="dim" style={{ marginTop: 0 }}>Bring what you have. It is private until you share it, and what you bring again is brought up to date, never doubled.</p>
     <div className="choices">{Object.entries(KINDS).map(([id, x]) => <button key={id} className={'choice' + (id === kind ? ' on' : '')} onClick={() => setKind(id)}><b>{x.name}</b><span>{x.about}</span></button>)}</div>
-    <form style={{ marginTop: 20 }} onSubmit={e => { e.preventDefault(); setBusy('Starting…'); nexus.run('@public', 'import', { kind, source, token: token || undefined, topics }).then(done, fail) }}>
+    <label className="flex" style={{ marginTop: 18 }}><span className="dim">Into</span><Into at={into} me={at} set={setInto} /></label>
+    <form style={{ marginTop: 14 }} onSubmit={e => { e.preventDefault(); setBusy('Starting…'); nexus.run('@public', 'import', { kind, source, token: token || undefined, topics }).then(done, fail) }}>
       {k.files ? <button type="button" className="none" style={{ width: '100%', padding: 34, background: over ? 'rgba(24,168,186,.12)' : 'none', borderColor: over ? 'var(--teal)' : undefined, cursor: 'pointer' }} disabled={!!busy} onClick={choose}>{busy || (k.files === 'folder' ? canLink() ? 'Link your vault\'s folder, or drop it here' : 'Choose the folder, or drop it here' : 'Choose files, or drop them here')}</button> : <>
         {k.ask && <label className="row">Where<input className="field" required placeholder={k.ask} value={source} onChange={e => setSource(e.target.value)} /></label>}
         {k.token && <label className="row">{k.token}<input className="field" type="password" autoComplete="off" required={!k.ask} value={token} onChange={e => setToken(e.target.value)} /></label>}
@@ -54,6 +58,11 @@ export function Import({ at, close, given }: { at: string, close: () => void, gi
       <label className="flex small" style={{ margin: '14px 0' }}><input type="checkbox" checked={topics} onChange={e => setTopics(e.target.checked)} /> Sort it into topics</label>
       {!k.files && <button className="btn main" disabled={!!busy}>{busy || `Import from ${k.name}`}</button>}
     </form></div>
+}
+/** Which project something is in: any of one's own, or where one is now. */
+function Into({ at, me, set }: { at: string, me: string, set: (at: string) => void }) {
+  const all = useRay(me + '/projects', 2), own = [...all.each.where((p: any) => p.title.one).map((p: any) => [p.$.at as string, String(p.title.one)] as [string, string])], more = at !== me && !own.some(([x]) => x === at)
+  return <select className="field grow" style={{ width: 'auto', minWidth: 0 }} aria-label="Into" value={at} onChange={e => set(e.target.value)}><option value={me}>Your own place</option>{more && <option value={at}>{titleOf(nexus.graph, at) || at}</option>}{own.map(([x, title]) => <option key={x} value={x}>{title}</option>)}</select>
 }
 export const DOING: Record<string, string> = { uploading: 'Reading…', importing: 'Bringing it in…', linking: 'Linking notes…', thinking: 'Sorting into topics…', failed: 'Failed', done: '' }
 const Icon18 = ({ name }: { name: string }) => <span style={{ width: 18, display: 'grid' }} className="dim"><Icon name={name} /></span>
@@ -69,7 +78,9 @@ export function ImportInfo({ at }: { at: string }) {
   return <><Edit value={it.title.one ?? ''} set={x => x && it.title.set(x)} may={own}><h1>{it.title.one}</h1></Edit>
     <div className="flex wrap dim small">{KINDS[kind]?.name ?? NAMES[kind]}{safe(it.url.one) && <a className="link" href={safe(it.url.one)} target="_blank" rel="noopener noreferrer">{it.url.one}</a>}<span>{it.error.one ? <span className="bad-text">{it.error.one}</span> : it.doing.one || DOING[status] || `${all.count} notes`}</span><Access at={at} open={own ? () => setShare(true) : undefined} /></div>
     {own && <div className="small dim" style={{ marginTop: 8 }}>{l ? <><span className={l.state === 'here' || l.state === 'busy' ? 'link' : 'bad-text'}>● </span>{l.state === 'ask' ? `Your browser asks again before reading “${l.name}”` : l.state === 'gone' ? `The folder “${l.name}” isn't there any more` : l.state === 'busy' ? `Looking at “${l.name}”…` : `The same as the folder “${l.name}”, for as long as this is open`}</> : it.folder.one ? `Linked to the folder “${it.folder.one}” in another browser` : local ? 'Brought in once' : kind ? 'Kept up to date by itself' : ''}{it.synced.one ? <span className="dimmer"> · {ago(it.synced.one)}</span> : null}</div>}
+    {own && nexus.me && <label className="flex small dim" style={{ marginTop: 10 }}><span>In</span><Into at={onOf(at) ?? nexus.me} me={nexus.me} set={x => void nexus.run(at, 'into', { into: x === nexus.me ? '' : x }).catch(e => nexus.say(e.message))} /></label>}
     {it.why.one && field && <div className="small dim" style={{ marginTop: 4 }}>{field.way === it.way.one ? it.why.one : `Suggested as ${(WAYS as any)[it.way.one!]?.[1].toLowerCase() ?? 'a map'}: ${it.why.one}`}</div>}
+    {(own || !!it.icon.one) && <Emblem at={at} may={own} />}
     <input className="field" style={{ margin: '14px 0 0' }} placeholder="Find a note" value={find} onChange={e => set(e.target.value)} />
     {low ? <div className="table" style={{ marginTop: 8 }}>{hits.first(12).map(p => <Go key={p.$.id} to={pageUrl(p.$.at)} className="line"><span className="grow"><span className="name">{p.title.one}</span><span className="small dimmer cut" style={{ display: 'block' }}>{p.path.one}</span></span></Go>).values}</div>
       : groups.some(r => !r.level) && <div className="outline scrolls" onPointerLeave={() => light()}>{groups.filter(r => !r.level).map(r => <Fragment key={r.id}>{[r, ...groups.filter(k => k.level === 1 && k.x >= r.x && k.x + k.w <= r.x + r.w && k.y >= r.y && k.y + k.h <= r.y + r.h)].map(k => <button key={k.id} className={k.level ? 'inner' : ''} title={k.about} onPointerEnter={() => light(new Set(field!.things.filter(t => { const p = field!.spots.get(t.id)!; return p.x > k.x && p.x < k.x + k.w && p.y > k.y && p.y < k.y + k.h }).map(t => t.id)))} onClick={() => { light(); travel.see?.(k) }}><i style={{ background: hue(k.hue) }} /><span className="cut grow">{k.title}</span><span className="dimmer">{k.count}</span></button>)}</Fragment>)}</div>}

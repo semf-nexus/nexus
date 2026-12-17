@@ -3,7 +3,7 @@ import { memo, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { fileUrl, type Project } from '../../nexus/Nexus.ts'
 import { untitled } from '../../nexus/notes.ts'
 import { nexus, ray, safe, useLoaded, useRay } from '../client.ts'
-import { Access, Avatar, Icon, Who, picture } from '../ui.tsx'
+import { Access, Avatar, Icon, Who, picture, Logo, iconUrl } from '../ui.tsx'
 import { Markdown } from '../Markdown.tsx'
 import { Chat } from '../Discord.tsx'
 import { Answered } from '../Search.tsx'
@@ -38,7 +38,7 @@ export const Thing = memo(function Thing({ v, editing, active, done, level = 0, 
 /** Someone or something on the outermost Space, from far away: the same size however far, until one is near enough to see in. */
 function Node({ v }: { v: View }) {
   const n = home.map?.nodes[home.index.get(v.id) ?? -1], [icon, title] = PANELS[v.text] ?? ['space', '']
-  return <div className={'node' + (n && n.at === nexus.me ? ' me' : '')}>{n?.kind === 'player' ? <Avatar src={n.avatar} name={n.name} size={48} /> : <span className={'box' + (n ? '' : ' panelled')}><Icon name={icon} /></span>}<span className="label">{n?.name ?? title}</span></div>
+  return <div className={'node' + (n && n.at === nexus.me ? ' me' : '')}>{n?.kind === 'player' ? <Avatar src={n.avatar} name={n.name} size={48} /> : <Logo src={n && (nexus.graph.has(n.at + '/title') ? iconUrl(nexus.graph.at(n.at + '/icon').one?.value, n.at) : n.avatar)}><span className={'box' + (n ? '' : ' panelled')}><Icon name={icon} /></span></Logo>}<span className="label">{n?.name ?? title}</span></div>
 }
 function Words({ v, editing, done, style, className = '', markdown }: { v: View, editing?: boolean, done?: () => void, style?: CSSProperties, className?: string, markdown?: boolean }) {
   const box = useRef<HTMLTextAreaElement>(null), last = useRef(v.text), [text, set] = useState(v.text), timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -101,7 +101,8 @@ function Space({ at, v, level, px }: { at: string, v: View, level: number, px: n
   const near = px > 130 && level < 3, p = useRay<Project>(at, near ? 3 : 1), loaded = useLoaded(at)
   const title = titleOf(nexus.graph, at), person = isPlayer(at), draft = p.draft.one === true, size = Math.min(60, Math.max(17, 13 * v.w / Math.max(60, px)))
   if (loaded && !title) return <div className="space" style={{ borderStyle: 'dashed' }}><div className="name dim"><Icon18 /> A Space you can't see into</div></div>
+  const icon = person || isBio(at) ? undefined : iconUrl(p.icon.one, at)
   const all = near ? views(nexus.graph, at) : [], field = near ? laid(nexus.graph, at) : undefined, b = boundary(all, field), f = fit(b, v.w, v.h), find = (id: string) => all.find(x => x.id === id)
-  return <div className={'space' + (draft ? ' draft' : '') + (isBio(at) ? ' bio' : '')}><div className="name" style={{ fontSize: size }}>{person ? <Avatar src={picture((p as any).avatar.one, at + '/avatar')} name={title || at} size={size * 1.35} /> : <Icon18 size={size} />}<span className="cut grow">{title}</span>{!level && !person && !isBio(at) && <Access at={at} word={false} />}</div>{draft && !level && nexus.may(at) && <div className="suggested"><span className="grow">Suggested from your notes</span><button className="btn main" onClick={() => keep(at)}>Keep</button><button className="btn bad" onClick={() => p.drop()}>Discard</button></div>}{field && <Still laid={field} c={{ x: b.x - f.x / f.s, y: b.y - f.y / f.s, z: f.s }} w={v.w} h={v.h} dense={px / v.w} />}{near && <div className="inside items still" style={{ transform: `translate(${f.x}px, ${f.y}px) scale(${f.s}) translate(${-b.x}px, ${-b.y}px)` }}>{all.map(x => { if (field?.spots.has(x.id)) return null; if (isLine(x)) { const [a, c] = ends(x, find); return <Drawn key={x.id} v={x} a={a} b={c} /> } return <Thing key={x.id} v={x} board={at} level={level + 1} px={x.w * f.s * px / v.w} /> })}</div>}</div>
+  return <div className={'space' + (draft ? ' draft' : '') + (isBio(at) ? ' bio' : '')}><div className="name" style={{ fontSize: size }}>{person ? <Avatar src={picture((p as any).avatar.one, at + '/avatar')} name={title || at} size={size * 1.35} /> : icon && near ? <span className="mini" style={{ width: size * 1.35, height: size * 1.35 }}><Logo src={icon}><Icon18 size={size} /></Logo></span> : <Icon18 size={size} />}<span className="cut grow">{title}</span>{!level && !person && !isBio(at) && <Access at={at} word={false} />}</div>{icon && !near && <div className="afar"><Logo src={icon} /></div>}{draft && !level && nexus.may(at) && <div className="suggested"><span className="grow">Suggested from your notes</span><button className="btn main" onClick={() => keep(at)}>Keep</button><button className="btn bad" onClick={() => p.drop()}>Discard</button></div>}{field && <Still laid={field} c={{ x: b.x - f.x / f.s, y: b.y - f.y / f.s, z: f.s }} w={v.w} h={v.h} dense={px / v.w} />}{near && <div className="inside items still" style={{ transform: `translate(${f.x}px, ${f.y}px) scale(${f.s}) translate(${-b.x}px, ${-b.y}px)` }}>{all.map(x => { if (field?.spots.has(x.id)) return null; if (isLine(x)) { const [a, c] = ends(x, find); return <Drawn key={x.id} v={x} a={a} b={c} /> } return <Thing key={x.id} v={x} board={at} level={level + 1} px={x.w * f.s * px / v.w} /> })}</div>}</div>
 }
 const Icon18 = ({ size = 17 }: { size?: number }) => <span style={{ width: size * 1.06, flex: 'none', display: 'grid' }} className="link"><Icon name="space" /></span>

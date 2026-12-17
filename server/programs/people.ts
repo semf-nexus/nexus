@@ -35,12 +35,14 @@ function alike(all: (Float32Array | undefined)[]) {
 }
 const works = (c: Caller, at: string) => graph.children(at + '/reading').map(x => `${at}/reading/${x}`).filter(x => allows(graph, c, x + '/work')).flatMap(x => value(x + '/work').slice(0, 1))
 
+const icon = (c: Caller, at: string) => { const x = graph.at(at + '/icon').one?.value as any; return !x || !allows(graph, c, at + '/icon') ? '' : typeof x === 'string' ? x : x['@'] ? allows(graph, c, x['@']) ? image(x['@']) : '' : image(at + '/icon') }
+
 function map(c: Caller): ReturnType<Programs['map']> {
   const who = visible(c).slice(0, 400), nodes: MapNode[] = who.map(x => ({ ...person(x), kind: 'player', tags: [] })), links: MapLink[] = []
   who.forEach((p, i) => { for (const at of projects(c, p).slice(0, 30)) {
     links.push({ from: i, to: nodes.length, why: 'by' })
     for (const e of graph.at(at + '/=/.who')) { const j = who.indexOf(typeof e.value === 'string' ? e.value : ''); if (j >= 0 && allows(graph, c, at)) links.push({ from: j, to: nodes.length, why: 'together' }) }
-    nodes.push({ at, kind: 'project', name: value(at + '/title')[0], about: (value(at + '/about')[0] ?? '').slice(0, 300), avatar: '', tags: value(at + '/tags').slice(0, 8) })
+    nodes.push({ at, kind: 'project', name: value(at + '/title')[0], about: (value(at + '/about')[0] ?? '').slice(0, 300), avatar: icon(c, at), tags: value(at + '/tags').slice(0, 8) })
   } })
   const may = reads(c), same = alike(nodes.map(n => theme(n.at, may))), near: [number, number, number][] = []
   nodes.forEach((_, i) => nodes.map((_, j) => [j, same(i, j)] as const).filter(([j, s]) => j !== i && s > 0.05).sort((a, b) => b[1] - a[1]).slice(0, 6).forEach(([j, s]) => { if (!near.some(n => n[0] === j && n[1] === i)) near.push([i, j, s]) }))

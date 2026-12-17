@@ -4,7 +4,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { NAME, type Player } from '../../nexus/Nexus.ts'
 import { go, nexus, safe, upload, useLoaded, useMe, usePath, useRay, useRun } from '../client.ts'
-import { Avatar, Edit, Go, Icon, picture } from '../ui.tsx'
+import { Avatar, Edit, Go, Icon, iconUrl, Logo, picture } from '../ui.tsx'
 import { Markdown } from '../Markdown.tsx'
 import { Shelf, Everyone } from '../Reading.tsx'
 import { ChannelPage, ImportInfo, NotePage } from '../Notes.tsx'
@@ -54,6 +54,15 @@ async function square(f: File): Promise<Blob> {
   const s = Math.min(image.width, image.height), c = document.createElement('canvas'); c.width = c.height = Math.min(512, s)
   c.getContext('2d')!.drawImage(image, (image.width - s) / 2, (image.height - s) / 2, s, s, 0, 0, c.width, c.height)
   return new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('That picture could not be read')), 'image/png'))
+}
+/** What a project or import looks like from afar, and choosing it. */
+export function Emblem({ at, may }: { at: string, may: boolean }) {
+  const it = useRay(at, 1), input = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), now = it.$.graph.at(at + '/icon').one, chosen = !!now && now.who !== '@nexus'
+  const change = async (f?: File) => { if (!f) return; setBusy(true); try { await upload(at + '/icon', f, f.name) } catch (e) { nexus.say((e as Error).message) } setBusy(false) }
+  const face = <Logo src={iconUrl(it.icon.one, at)}><Icon name="space" /></Logo>
+  return <div className="emblem"><h3 className="small dim" style={{ marginTop: 24 }}>Icon</h3><div className="flex">{may ? <button className={'face' + (busy ? ' busy' : '')} title="Choose a picture" aria-label="Choose a picture" disabled={busy} onClick={() => { input.current!.value = ''; input.current!.click() }}>{face}</button> : <span className="face">{face}</span>}
+    {may && <div className="small"><div className="dim">{!now ? 'The first picture put in it becomes its icon' : !chosen ? 'The first picture in it' : it.icon.one ? 'Chosen' : 'None'}</div><div className="flex" style={{ marginTop: 5 }}><button className="btn" disabled={busy} onClick={() => { input.current!.value = ''; input.current!.click() }}>Choose</button>{chosen && <button className="btn bare" onClick={() => it.icon.remove()}>Use the first picture</button>}{!!it.icon.one && <button className="btn bare" onClick={() => it.icon.set(false)}>None</button>}</div></div>}</div>
+    <input ref={input} type="file" accept="image/*,.svg" hidden onChange={e => void change(e.target.files?.[0])} /></div>
 }
 const field = (it: any, f: string) => (x: string) => x ? it[f].set(x) : it[f].remove()
 /** Who someone is: always in what is said about them. */
