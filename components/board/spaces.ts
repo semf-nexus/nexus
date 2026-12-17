@@ -6,7 +6,7 @@ import type { Graph } from '../../ray/Graph.ts'
 import { NAME, type MapLink, type Programs } from '../../nexus/Nexus.ts'
 import { nexus } from '../client.ts'
 import { made } from './projects.tsx'
-import { boundary, placed, views } from './geometry.ts'
+import { HEAD, boundary, placed, views } from './geometry.ts'
 import { anything, fitting, lay, notes, type Laid, type Way } from './ways.ts'
 import type { Box, Camera, View } from './geometry.ts'
 
@@ -50,6 +50,7 @@ const TALL: Record<string, number> = { face: 130, words: 90, sites: 90, similar:
 export function dress(v: View): View {
   if (v.kind === 'note' && v.of && unfolded.at === v.at) return same('~' + v.at, { ...v, kind: 'panel', text: 'page', w: Math.max(v.w, 700 * (v.k ?? 1)), h: (heights.get(v.at + '~') ?? TALL.page) * (v.k ?? 1), z: 1e6, locked: false })
   if (v.kind === 'panel' && v.text !== 'bring' && v.text !== 'logo' && v.text !== 'page') return same('~' + v.at, { ...v, h: Math.max(v.text === 'everyone' || v.text === 'discord' ? 440 : 80, heights.get(v.at) ?? TALL[v.text] ?? 300) })
+  if (v.kind === 'space' && v.of && isVault(v.of)) return same('~' + v.at, { ...v, ...sized(nexus.graph, v.of, v.w) })
   return v
 }
 
@@ -62,6 +63,20 @@ export function derived(g: Graph, at: string): View[] {
 }
 /** How tall it is from outside: as all that is in it, at that width. */
 export function tallOf(g: Graph, at: string, w: number) { const b = boundary(views(g, at)); return Math.round(Math.min(900, Math.max(150, b.h * w / b.w + 38))) }
+const sizes = new Map<string, { version: string, w: number, h: number }>()
+/** An import seen from outside has the shape of all that is in it, once that is all there. Until then, the shape it had. */
+function sized(g: Graph, at: string, w: number): { w: number, h: number } {
+  const key = 'shape ' + at, version = g.version(at) + '|' + layout; let it = sizes.get(at)
+  if (it?.version !== version) {
+    const whole = g.children(at + '/pages').length > 0 && (['done', 'failed'].includes(String(g.at(at + '/status').one?.value)) || g.children(at + '/topics').length > 0)
+    if (whole) { const b = boundary(views(g, at), laid(g, at)), was = it; it = { version, w: Math.round(b.w), h: Math.round(b.h) }; if (was?.w !== it.w || was.h !== it.h) try { localStorage.setItem(key, `${it.w} ${it.h}`) } catch {} }
+    else if (it) it = { ...it, version }
+    else { let had: number[] = []; try { had = (localStorage.getItem(key) ?? '').split(' ').map(Number) } catch {} it = { version, w: had[0] || 520, h: had[1] || 312 } }
+    sizes.set(at, it)
+  }
+  // Very tall: as tall as still fits, and narrower.
+  const h = Math.min(900 - HEAD, w * it.h / it.w); return { w: h * it.w / it.h, h: h + HEAD }
+}
 function bio(g: Graph, at: string): View[] {
   const who = at.split('/')[0], mine = nexus.me === who, out: View[] = []; if (!g.has(who + '/name')) return out
   let y = 0
@@ -83,7 +98,7 @@ function player(g: Graph, at: string): View[] {
   if (mine && !n && !imports.length && !reads && !g.children(at + '/items').some(x => x !== 'about' && g.has(`${at}/items/${x}/kind`))) return [...out, item(at, 'bring', { text: 'bring', x: 0, y: high + 24, w: 420, h: 150, locked: true })]
   if (mine || reads) out.push(item(at, 'reading', { text: 'reading', x: 460 + across * STEP.x, y: 0, w: 500, h: 0 }))
   // What was imported lies to the left.
-  imports.forEach((x, i) => out.push(item(at, 'n-' + x.split('/').pop(), { kind: 'space', of: x, x: -620, y: i * 390, w: 520, h: 350 })))
+  let y = 0; for (const x of imports) { const s = sized(g, x, 520); out.push(item(at, 'n-' + x.split('/').pop(), { kind: 'space', of: x, x: -100 - s.w, y, ...s })); y += s.h + 40 }
   return out
 }
 // ---- Ways of seeing what is in a Space ----

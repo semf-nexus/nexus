@@ -3,7 +3,7 @@ import { sha256 } from '../nexus/sha256.ts'
 import { useState } from 'react'
 import type { Value } from '../ray/Graph.ts'
 import { said, who as whoOf } from '../ray/Access.ts'
-import { WHO, join } from '../ray/Location.ts'
+import { WHO, join, uuid } from '../ray/Location.ts'
 import { isRef } from '../ray/Ray.ts'
 import { pageUrl } from '../nexus/Nexus.ts'
 import { grant, nexus, ray, useHeld, useMe, useRay, useRun, useVersion } from './client.ts'
@@ -22,9 +22,9 @@ export function Share({ at, close, board }: { at: string, close: () => void, boa
   const all = [...new Map(reading.map(x => [whoOf(x), x])).values()].filter(x => !['@none', me].includes(whoOf(x)))
   const own = nexus.graph.has(join(at, WHO)), levelOf = (x: string): Level => editing.has(x) ? 'edit' : commenting.has(x) ? 'comment' : 'read'
   const places = (l: Level): [string, '' | '=' | '&='][] => [[at, ''], ...l === 'comment' ? [[at + '/comments', '&=']] as any : [], ...l === 'edit' ? [[at, '=']] as any : []]
-  const take = (x: string) => nexus.commit(...[join(at, WHO), join(at, '=', WHO), join(at, 'comments', '&=', WHO)].flatMap(p => { const gone = nexus.graph.at(p).where(e => whoOf(e.value) === x); return gone.count ? [{ id: crypto.randomUUID(), at: p, remove: [...gone.map(e => e.id)] }] : [] }),
+  const take = (x: string) => nexus.commit(...[join(at, WHO), join(at, '=', WHO), join(at, 'comments', '&=', WHO)].flatMap(p => { const gone = nexus.graph.at(p).where(e => whoOf(e.value) === x); return gone.count ? [{ id: uuid(), at: p, remove: [...gone.map(e => e.id)] }] : [] }),
     ...nexus.graph.at(join(at, WHO)).every(e => whoOf(e.value) === x) && nexus.graph.has(join(at, WHO)) ? [nexus.graph.add(join(at, WHO), '@none')] : [])
-  const give = (x: Value, l: Level) => { const name = whoOf(x); if (own && all.some(a => whoOf(a) === name)) for (const p of [join(at, '=', WHO), join(at, 'comments', '&=', WHO)]) { const gone = nexus.graph.at(p).where(e => whoOf(e.value) === name); if (gone.count) nexus.commit({ id: crypto.randomUUID(), at: p, remove: [...gone.map(e => e.id)] }) } for (const [p, m] of places(l)) grant(p, x, m) }
+  const give = (x: Value, l: Level) => { const name = whoOf(x); if (own && all.some(a => whoOf(a) === name)) for (const p of [join(at, '=', WHO), join(at, 'comments', '&=', WHO)]) { const gone = nexus.graph.at(p).where(e => whoOf(e.value) === name); if (gone.count) nexus.commit({ id: uuid(), at: p, remove: [...gone.map(e => e.id)] }) } for (const [p, m] of places(l)) grant(p, x, m) }
 
   // What a board shows keeps its own access: say so, rather than let others see empty cards.
   const shown = board ? [...new Set(ray(at).items.each.values.map((i: any) => i.of.one).filter(isRef).map((r: any) => r['@'] as string))].filter((x: any) => me && x.startsWith(me + '/')) as string[] : []
@@ -53,7 +53,7 @@ export function Share({ at, close, board }: { at: string, close: () => void, boa
     <div className="table"><div className="line">{me && <Who at={me} link={false} />}<span className="dimmer small right">owner</span></div>
       {all.map(x => { const name = whoOf(x), link = name.startsWith('#'), until = typeof x === 'object' && x && 'until' in x ? Number(x.until) : 0, info = link ? links[name.slice(1)] : undefined
         return <div key={name} className="line">{link ? <><Icon name="ref" /><span>Anyone with a link<span className="dimmer small"> {until ? until < Date.now() ? '· expired' : `· until ${new Date(until).toLocaleDateString()}` : ''}{info?.uses.one ? ` · ${info.uses.one} uses` : ''}</span></span></> : GROUPS[name] || name.startsWith('@semf') ? <><Icon name={GROUPS[name]?.[1] ?? 'group'} />{nameOf(name)}</> : <Who at={name} link={false} />}
-          <span className="flex right">{own && !link ? <Levels value={levelOf(name)} set={l => give(x, l)} /> : <span className="small dim">can {levelOf(name) === 'read' ? 'view' : levelOf(name)}</span>}{own && <button className="btn bare bad" aria-label={`Remove ${nameOf(name)}`} onClick={() => { take(name); if (link) links[name.slice(1)].drop() }}><Icon name="close" /></button>}</span></div> })}</div>
+          <span className="flex right">{own && !link ? <Levels value={levelOf(name)} set={l => give(x, l)} /> : <span className="small dim">can {levelOf(name) === 'read' ? 'view' : levelOf(name)}</span>}{own && <button className="btn bare bad" aria-label={`Remove ${nameOf(name)}`} onClick={() => { take(name); if (link) { links[name.slice(1)].drop(); setUrl('') } }}><Icon name="close" /></button>}</span></div> })}</div>
     {!own && <p className="small dimmer">Changing this here makes it say so itself, apart from what it is in.</p>}
     {hidden.length > 0 && <div className="flex" style={{ marginTop: 14, padding: 10, border: '1px dashed var(--private)', borderRadius: 6 }}><span className="grow small">{hidden.length} {hidden.length === 1 ? 'thing' : 'things'} shown on this board can't be seen by everyone here.</span><button className="btn" onClick={() => hidden.forEach(x => all.forEach(a => grant(x, a)))}>Share those too</button></div>}
     <h3>Share with a link</h3>

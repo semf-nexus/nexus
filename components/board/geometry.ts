@@ -75,9 +75,9 @@ export function boundary(all: View[], held?: { box: Box }): Box {
   const find = (id: string) => all.find(v => v.id === id), b = around([...all.map(v => bounds(v, find)), ...held ? [held.box] : []]) ?? { x: -450, y: -300, w: 900, h: 600 }, bio = all.some(v => v.kind === 'panel' && v.text === 'face'), w = bio ? b.w + 40 : Math.max(900, b.w + 160), h = bio ? b.h + 40 : Math.max(600, b.h + 160)
   return { x: b.x + b.w / 2 - w / 2, y: b.y + b.h / 2 - h / 2, w, h }
 }
-const NAME = 38
+export const HEAD = 38
 /** How that boundary lies in the card it is seen through from outside. */
-export function fit(b: Box, w: number, h: number) { const s = Math.min(w / b.w, Math.max(1, h - NAME) / b.h); return { s, x: (w - b.w * s) / 2, y: NAME + (h - NAME - b.h * s) / 2 } }
+export function fit(b: Box, w: number, h: number) { const s = Math.min(w / b.w, Math.max(1, h - HEAD) / b.h); return { s, x: (w - b.w * s) / 2, y: HEAD + (h - HEAD - b.h * s) / 2 } }
 export function smooth(points: number[], scale = 1) {
   if (points.length < 4) return points.length ? `M${points[0]} ${points[1]}l.01 0` : ''
   let d = `M${points[0] * scale} ${points[1] * scale}`
