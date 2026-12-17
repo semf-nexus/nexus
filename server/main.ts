@@ -10,9 +10,9 @@ import type { File } from '../nexus/Nexus.ts'
 import { typeOf } from '../nexus/files.ts'
 import { zip } from './zip.ts'
 import { page as page_ } from './programs/files.ts'
-import { anyone, config, log } from './config.ts'
+import { config, exposed, log } from './config.ts'
 import { store } from './programs.ts'
-import { available, sessionOf, open, login, forget } from './Auth.ts'
+import { sessionOf, open, login, forget } from './Auth.ts'
 import { Socket } from './Socket.ts'
 import { Connection } from './Connection.ts'
 import './programs/index.ts'
@@ -113,7 +113,7 @@ const tool = (path: string) => { try { path = decodeURIComponent(path) } catch {
 const asNext = (request: IncomingMessage) => { const { referer, ...rest } = request.headers; return { ...rest, host: `localhost:${config.next}`, ...ours(request) && { origin: `http://localhost:${config.next}` } } }
 function pass(request: IncomingMessage, response: ServerResponse, url: URL) {
   // Its tools (opening an editor, restarting) are not for others.
-  if (!anyone && (tool(url.pathname) || !/^(GET|HEAD)$/.test(request.method!))) return end(response, 404)
+  if (exposed && (tool(url.pathname) || !/^(GET|HEAD)$/.test(request.method!))) return end(response, 404)
   const asset = url.pathname.startsWith('/_next') || url.pathname.startsWith('/__next') || (!url.pathname.startsWith('/@') && extname(url.pathname))
   const to = http.request(`http://localhost:${config.next}${asset ? url.pathname + url.search : '/'}`, { method: request.method, headers: asNext(request) }, from => { response.writeHead(from.statusCode!, from.headers); from.pipe(response) })
   to.on('error', () => end(response, 502, 'Next is still starting')); request.pipe(to)
@@ -145,7 +145,7 @@ server.on('upgrade', (request, stream, head) => {
     const closed = socket.onclose; socket.onclose = () => { open_.delete(entry); closed() }
     return void connection
   }
-  if (!config.dev || !anyone && (!ours(request) || !/^\/_next\/hmr(\?|$)/.test(request.url ?? ''))) return void stream.destroy()
+  if (!config.dev || exposed && (!ours(request) || !/^\/_next\/hmr(\?|$)/.test(request.url ?? ''))) return void stream.destroy()
   const to = net.connect(config.next, 'localhost', () => {
     to.write(`GET ${request.url} HTTP/1.1\r\n` + Object.entries(asNext(request)).map(([k, v]) => `${k}: ${v}\r\n`).join('') + '\r\n')
     to.write(head); stream.pipe(to).pipe(stream)
@@ -156,8 +156,7 @@ server.on('error', (e: NodeJS.ErrnoException) => { log(e.code === 'EADDRINUSE' ?
 server.listen(config.port, config.host, () => log(config.dev ? `Open ${config.url} (development)` : `Open ${config.url} (listening on ${config.host}:${config.port})`))
 process.on('uncaughtException', e => log('uncaught:', e))
 process.on('unhandledRejection', e => log('unhandled:', e))
-if (config.dev && !anyone) {
-  log('Others can reach this: logging in as anyone is off')
-  if (!available().length) log('Nobody can log in: set up Discord, Google, GitHub or ORCID in .env')
+if (exposed) {
+  log('Others can reach this, and log in as anyone: nothing in it is private')
   if (/^https?:\/\/(localhost|127\.)/.test(config.url)) log('PUBLIC_URL has to be the address in the browser, or nothing can connect')
 }

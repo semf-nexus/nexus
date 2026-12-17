@@ -61,7 +61,7 @@ export function Login({ close }: { close: () => void }) {
   const { value } = useRun('@public', 'audience', {}), to = encodeURIComponent(location.pathname + location.search), [as, set] = useState('')
   return <Dialog title="Log in" close={close}>
     <div style={{ display: 'grid', gap: 8 }}>{value?.providers.map(p => <a key={p.id} className="btn" style={{ minHeight: 42, fontSize: 14, background: COLORS[p.id], borderColor: COLORS[p.id] === '#24292f' ? '#555' : COLORS[p.id], color: ['google', 'orcid'].includes(p.id) ? '#111' : '#fff' }} href={`/login/${p.id}?to=${to}`}>Continue with {p.name}</a>)}</div>
-    {value && !value.providers.length && <p className="dim">No way of logging in is set up yet: see the README.</p>}
+    {value && !value.providers.length && !value.dev && <p className="dim">No way of logging in is set up yet: see the README.</p>}
     <p className="small dimmer">Discord tells us your roles in the SEMF server, so that what is shared with SEMF is shared with you. You can link more accounts later.</p>
     {value?.dev && <form onSubmit={e => { e.preventDefault(); location.href = `/login/dev?as=${encodeURIComponent(as)}&groups=@semf,@semf.discord&to=${to}` }}><h3>In development: as anyone, in SEMF</h3><div className="flex"><input className="field" placeholder="ada" value={as} onChange={e => set(e.target.value)} /><button className="btn">Log in</button></div></form>}
   </Dialog>

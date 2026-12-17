@@ -4,7 +4,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Caller } from '../ray/Access.ts'
 import { caller as callerOf } from '../ray/Access.ts'
-import { alone, anyone, config, log } from './config.ts'
+import { config, log } from './config.ts'
 import { json } from './net.ts'
 import { ray, store, can, when } from './programs.ts'
 
@@ -87,7 +87,7 @@ const redirect = (response: ServerResponse, to: string) => { response.writeHead(
 export async function login(request: IncomingMessage, response: ServerResponse, url: URL) {
   const [, , id, back] = url.pathname.split('/')
   let session = sessionOf(request) ?? open(response)
-  if (id === 'dev' && alone(request.headers)) {
+  if (id === 'dev' && config.dev) {
     const handle = (url.searchParams.get('as') ?? '').toLowerCase()
     if (!handleOk(handle)) return redirect(response, '/')
     session = open(response, session)
@@ -195,7 +195,7 @@ const limits = { get: (id: string): number | undefined => {
 } }
 
 can({ audience: ({ caller }) => ({
-  names: [...caller.names], providers: available(), dev: anyone, discord: !!(config.discord.token && config.discord.guild),
+  names: [...caller.names], providers: available(), dev: config.dev, discord: !!(config.discord.token && config.discord.guild),
   model: { chat: config.model.url && config.model.chat || '', embed: config.model.embedUrl && config.model.embed || '' },
 }) })
 when('@{player}/groups', ({ player }) => { for (const s of sessions.values()) if (s.player === '@' + player) changed.f(s.id) })

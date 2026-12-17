@@ -13,13 +13,14 @@ To run it: copy `.env.example` to `.env`, then `npm run build && npm start`. Bot
 
 ## To reverse before production
 
-For now the server runs `npm run dev` with `HOST=0.0.0.0`, open to the internet. Logging in as anyone is off there by itself, and so are Next's own tools, but it is slower, shows the source, and over http everything can be read along. When it goes live:
+For now the server runs `npm run dev` with `HOST=0.0.0.0`, open to the internet. **Anyone can log in there as any handle made that way, and as a member of SEMF, so nothing in it is private.** Next's own tools are closed to others, but it is slower, shows the source, and over http everything can be read along. When it goes live:
 
 - [ ] `npm run build && npm start` instead of `npm run dev`
 - [ ] `HOST=127.0.0.1` in `.env`, with something in front that does https (Caddy: `nexus.example.org { reverse_proxy 127.0.0.1:4000 }`)
 - [ ] `PUBLIC_URL=https://…` in `.env`, and the same address with each login provider (`PUBLIC_URL/login/<which>/back`)
 - [ ] Close `PORT` in the firewall; leave 80 and 443
-- [ ] Everyone logs in again: sessions from when it was http may have been seen
+- [ ] A login provider set up in `.env`: logging in as anyone is only there with `npm run dev`
+- [ ] An empty `DATA` folder, or at least no sessions (`sqlite3 .data/nexus.sqlite 'delete from sessions'`): whoever logged in as someone stays that for 60 days. Handles made as anyone have no login after that
 
 ## Setting up
 
