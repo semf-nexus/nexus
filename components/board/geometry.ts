@@ -33,7 +33,7 @@ export function views(graph: Graph, board: string): View[] {
   let put = board ? graph.children(board + '/items').filter(id => graph.has(`${board}/items/${id}/kind`)).map(id => view(graph, `${board}/items/${id}`)) : []
   const own = derived(graph, board); if (!own.length) return put.map(dress)
   // On a person's own place, what one can't see isn't shown as missing.
-  put = put.filter(v => v.kind !== 'space' || !v.of?.startsWith(board + '/') || graph.has(v.of + '/title'))
+  put = put.filter(v => !(v.kind === 'panel' && ['import', 'settings', 'new'].includes(v.text)) && (v.kind !== 'space' || !v.of?.startsWith(board + '/') || graph.has(v.of + '/title') || graph.has(v.of + '/kind')))
   const ids = new Set(put.map(v => v.id)), shown = new Set(put.map(v => v.kind === 'space' ? v.of : undefined))
   return [...put, ...own.filter(v => !ids.has(v.id) && !(v.kind === 'space' && shown.has(v.of)))].map(dress)
 }

@@ -1,11 +1,7 @@
 'use client'
-import { commits, ref } from '../../ray/Ray.ts'
-import { nexus, useMe, useRay, useRun, uuid } from '../client.ts'
+import { ref } from '../../ray/Ray.ts'
+import { nexus, useMe, useRay, useRun } from '../client.ts'
 
-export function newProject(at: string, title = 'Untitled', more: Record<string, any> = {}) {
-  const p = `${at}/projects/${uuid().slice(0, 12)}`
-  nexus.commit(...commits(nexus.graph, p, { title, ...more })); return p
-}
 /** A suggestion becomes one's own. */
 export function keep(at: string) {
   const g = nexus.graph, title = g.at(at + '/title').one?.value ?? 'Untitled', who = g.at(at + '/.who').where(e => e.value === '@none')

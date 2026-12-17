@@ -27,7 +27,7 @@ const about = (px: number) => 2 ** (Math.round(Math.log2(Math.max(1, px)) * 3) /
 /** Everything on a board but lines. `px` is how wide it is on the screen: nothing is loaded for what can't be read. */
 export const Thing = memo(function Thing({ v, editing, active, done, level = 0, px: wide, board }: Props) {
   const px = about(wide)
-  return <div className={'item' + (v.locked ? ' locked' : '')} data-id={v.kind === 'frame' ? undefined : v.id} style={{ left: v.x, top: v.y, width: v.w, height: v.kind === 'panel' && !['new', 'logo'].includes(v.text) && px > 150 ? undefined : v.h, zIndex: v.kind === 'frame' ? 0 : v.z }}>
+  return <div className={'item' + (v.locked ? ' locked' : '')} data-id={v.kind === 'frame' ? undefined : v.id} style={{ left: v.x, top: v.y, width: v.w, height: v.kind === 'panel' && !['bring', 'logo'].includes(v.text) && px > 150 ? undefined : v.h, zIndex: v.kind === 'frame' ? 0 : v.z }}>
     {board === '' && px < 200 && v.text !== 'logo' ? <Node v={v} /> : <Inside {...{ v, editing, active, done, level, px, board }} />}
     {v.versions > 1 && !level && v.kind !== 'panel' && <button className="tag made versions" title="Two people wrote here at the same time. Click to put both together" onClick={() => { const t = ray(v.at).text; t.set([...new Set(t.all)].join('\n\n')) }}>{v.versions} versions</button>}</div>
 }, (a, b) => a.v === b.v && a.editing === b.editing && a.active === b.active && a.board === b.board && about(a.px) === about(b.px))

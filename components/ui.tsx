@@ -16,6 +16,7 @@ const P: Record<string, ReactNode> = {
   chat: <path d="M9 3L7 21M17 3l-2 18M4 8h17M3 16h17" />, reading: <path d="M12 6c-2-2-5-2-9-2v14c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v14" />, comment: <path d="M4 4h16v12H10l-5 5v-5H4z" />, undo: <path d="M9 7L4 12l5 5M4 12h11a5 5 0 010 10h-2" />, redo: <path d="M15 7l5 5-5 5M20 12H9a5 5 0 000 10h2" />,
   search: <path d="M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5" />, bell: <path d="M6 17V11a6 6 0 0112 0v6l2 2H4zM10 21h4" />, globe: <path d="M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" />, lock: <path d="M6 11h12v9H6zM8 11V8a4 4 0 018 0v3" />, group: <path d="M9 11a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM2 20c0-4 3-6 7-6s7 2 7 6M16 4a3.500 3.500 0 010 7M18 14c2.500.5 4 2.500 4 6" />,
   settings: <path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500a2.500 2.500 0 100 5 2.500 2.500 0 000-5zM9 14.500a2.500 2.500 0 100 5 2.500 2.500 0 000-5z" />,
+  trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" />, check: <path d="M4 12.5l5.500 5.500L20 6.500" />,
   more: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" />, close: <path d="M5 5l14 14M19 5L5 19" />, plus: <path d="M12 4v16M4 12h16" />, history: <path d="M4 5v5h5M4.500 10A8 8 0 1112 20c-3 0-5.500-1.500-7-4M12 8v4l3 2" />, share: <path d="M9 12l6-5M9 12l6 5M6 9a3 3 0 100 6 3 3 0 000-6zM18 3a3 3 0 100 6 3 3 0 000-6zM18 15a3 3 0 100 6 3 3 0 000-6z" />, open: <path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" />, import: <path d="M12 3v12M7 10l5 5 5-5M4 20h16" />, ref: <path d="M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1" />,
 }
 export const Icon = ({ name }: { name: string }) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{P[name] ?? P.note}</svg>
@@ -38,13 +39,16 @@ export function Who({ at, size, link = true }: { at: string, size?: number, link
   return link && at !== '@nexus' ? <Go to={'/' + at} className="flex" style={{ display: 'inline-flex', gap: 6 }}>{body}</Go> : <span className="flex" style={{ display: 'inline-flex', gap: 6 }}>{body}</span>
 }
 
+/** The one on top is the one Escape closes. */
+const dialogs: object[] = []
 export function Dialog({ title, close, wide, children }: { title: ReactNode, close: () => void, wide?: boolean, children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const was = document.activeElement as HTMLElement | null
     if (!box.current?.contains(document.activeElement)) box.current?.querySelector<HTMLElement>('[autofocus], input, textarea, button')?.focus()
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close() } }
-    addEventListener('keydown', key, true); return () => { removeEventListener('keydown', key, true); was?.focus?.() }
+    const self = {}; dialogs.push(self)
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && dialogs.at(-1) === self) { e.stopPropagation(); close() } }
+    addEventListener('keydown', key, true); return () => { setTimeout(() => dialogs.splice(dialogs.indexOf(self), 1)); removeEventListener('keydown', key, true); was?.focus?.() }
   }, [])
   return createPortal(<div className="veil" onPointerDown={e => e.target === e.currentTarget && close()} onWheel={e => e.stopPropagation()}><div className={'dialog' + (wide ? ' wide' : '')} role="dialog" aria-modal ref={box}><div className="flex"><h2 className="grow">{title}</h2><button className="btn bare" aria-label="Close" onClick={close} style={{ marginTop: -14 }}><Icon name="close" /></button></div>{children}</div></div>, document.body)
 }

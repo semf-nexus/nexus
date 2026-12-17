@@ -18,12 +18,12 @@ export function route(path: string): { board: string, open?: string } | undefine
   const url = new URL(path, 'http://x'), p = url.pathname.split('/').filter(Boolean).map(x => { try { return decodeURIComponent(x) } catch { return x } }), [first, kind] = p
   if (!first || first === 'welcome' || first === 'search') return { board: '' }
   if (first === 'reading') return { board: '', open: 'everyone' }
-  if (first === 'settings') return nexus.me ? { board: nexus.me, open: 'settings' } : { board: '' }
+  if (first === 'settings') return { board: nexus.me ?? '' }
   if (first === '@semf') return { board: '', open: 'discord' }
   if (!first.startsWith('@')) return undefined
   if (kind === 'projects' && p.length >= 3) return { board: p.slice(0, p.length - (p.length % 2 ? 0 : 1)).join('/'), open: url.searchParams.get('at') ?? undefined }
   if (kind === 'notes' && p[2]) return { board: p.slice(0, 3).join('/'), open: p[3] === 'pages' ? p[4] : url.searchParams.get('at') ?? undefined }
-  return { board: first, open: kind === 'notes' ? 'import' : kind ?? url.searchParams.get('at') ?? undefined }
+  return { board: first, open: ['notes', 'import', 'settings'].includes(kind) ? undefined : kind ?? url.searchParams.get('at') ?? undefined }
 }
 
 // ---- What is only here: where one looks from, how tall things turned out, what is unfolded ----
@@ -37,11 +37,11 @@ export function measured(at: string, h: number) { if (h > 0 && Math.abs((heights
 function same(key: string, v: View): View { const had = kept.get(key); if (had && (Object.keys(v) as (keyof View)[]).every(k => had[k] === v[k])) return had; kept.set(key, v); return v }
 const NONE: number[] = [], END = { x: 0, y: 0 }
 const item = (board: string, id: string, f: Partial<View> & Box): View => same(`${board}|${id}`, { id, at: `${board}/items/${id}`, kind: 'panel', z: 1, text: '', versions: 0, color: 'white', fill: 'none', size: 'm', dash: 'solid', locked: false, group: '', points: NONE, from: END, to: END, url: '', standing: false, made: false, ...f })
-const TALL: Record<string, number> = { about: 420, reading: 260, import: 620, settings: 900, info: 260, everyone: 440, discord: 440, page: 900, new: 310, logo: 3300 }
+const TALL: Record<string, number> = { about: 420, reading: 260, info: 260, everyone: 440, discord: 440, page: 900, bring: 150, logo: 3300 }
 /** As it is drawn: as tall as what is in it, and a note that is being read unfolded where it is. */
 export function dress(v: View): View {
   if (v.kind === 'note' && v.of && unfolded.at === v.at) return same('~' + v.at, { ...v, kind: 'panel', text: 'page', w: Math.max(v.w, 700), h: heights.get(v.at + '~') ?? TALL.page, z: 1e6, locked: false })
-  if (v.kind === 'panel' && v.text !== 'new' && v.text !== 'logo' && v.text !== 'page') return same('~' + v.at, { ...v, h: Math.max(v.text === 'everyone' || v.text === 'discord' ? 440 : 80, heights.get(v.at) ?? TALL[v.text] ?? 300) })
+  if (v.kind === 'panel' && v.text !== 'bring' && v.text !== 'logo' && v.text !== 'page') return same('~' + v.at, { ...v, h: Math.max(v.text === 'everyone' || v.text === 'discord' ? 440 : 80, heights.get(v.at) ?? TALL[v.text] ?? 300) })
   return v
 }
 
@@ -57,15 +57,15 @@ function player(g: Graph, at: string): View[] {
   if (!g.has(at + '/name')) return []
   const mine = nexus.me === at, out = [item(at, 'about', { x: 0, y: 0, w: 360, h: 0, text: 'about' })], tall = (id: string) => heights.get(`${at}/items/${id}`) ?? TALL[id]
   const when = (x: string) => g.at(x + '/title').one?.when ?? 0, draft = (x: string) => g.at(x + '/draft').one?.value === true
-  const projects = g.children(at + '/projects').map(x => `${at}/projects/${x}`).filter(x => g.has(x + '/title')).sort((a, b) => +draft(a) - +draft(b) || when(a) - when(b)), n = projects.length + (mine ? 1 : 0), across = n ? Math.min(4, Math.ceil(Math.sqrt(n * 1.1))) : 0
+  const projects = g.children(at + '/projects').map(x => `${at}/projects/${x}`).filter(x => g.has(x + '/title')).sort((a, b) => +draft(a) - +draft(b) || when(a) - when(b)), n = projects.length, across = n ? Math.min(4, Math.ceil(Math.sqrt(n * 1.1))) : 0
   const spot = (i: number) => ({ x: 400 + i % across * STEP.x, y: Math.floor(i / across) * STEP.y, ...CARD })
   projects.forEach((p, i) => out.push(item(at, 'p-' + p.split('/').pop(), { kind: 'space', of: p, ...spot(i) })))
-  if (mine) out.push(item(at, 'new', { text: 'new', ...spot(n - 1) }))
-  if (mine || g.children(at + '/reading').some(x => g.has(`${at}/reading/${x}/title`))) out.push(item(at, 'reading', { text: 'reading', x: 400 + across * STEP.x, y: 0, w: 500, h: 0 }))
-  // What only its owner sees lies to the left.
-  const imports = g.children(at + '/notes').map(x => `${at}/notes/${x}`).filter(x => g.has(x + '/kind'))
-  if (mine) out.push(item(at, 'import', { text: 'import', x: -620, y: 0, w: 520, h: 0 }), item(at, 'settings', { text: 'settings', x: -1180, y: 0, w: 520, h: 0 }))
-  imports.forEach((x, i) => out.push(item(at, 'n-' + x.split('/').pop(), { kind: 'space', of: x, x: -620, y: (mine ? tall('import') + 40 : 0) + i * 390, w: 520, h: 350 })))
+  const imports = g.children(at + '/notes').map(x => `${at}/notes/${x}`).filter(x => g.has(x + '/kind')), reads = g.children(at + '/reading').some(x => g.has(`${at}/reading/${x}/title`))
+  // With nothing here yet but who one is: where to begin.
+  if (mine && !n && !imports.length && !reads && !g.children(at + '/items').some(x => x !== 'about' && g.has(`${at}/items/${x}/kind`))) return [...out, item(at, 'bring', { text: 'bring', x: 0, y: tall('about') + 24, w: 360, h: 150, locked: true })]
+  if (mine || reads) out.push(item(at, 'reading', { text: 'reading', x: 400 + across * STEP.x, y: 0, w: 500, h: 0 }))
+  // What was imported lies to the left.
+  imports.forEach((x, i) => out.push(item(at, 'n-' + x.split('/').pop(), { kind: 'space', of: x, x: -620, y: i * 390, w: 520, h: 350 })))
   return out
 }
 /** Notes lie in the folders they came in. */

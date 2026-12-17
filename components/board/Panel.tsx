@@ -1,25 +1,24 @@
 'use client'
-// Things one uses, on the canvas: who someone is, what they read, bringing notes in, settings. Each is as tall as what is
+// Things one uses, on the canvas: who someone is, what they read, a note. Each is as tall as what is
 // in it: one moves the canvas, not a list inside it.
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { NAME, type Player } from '../../nexus/Nexus.ts'
 import { go, nexus, safe, upload, useLoaded, useMe, usePath, useRay, useRun } from '../client.ts'
 import { Avatar, Edit, Go, Icon, picture } from '../ui.tsx'
 import { Markdown } from '../Markdown.tsx'
 import { Shelf, Everyone } from '../Reading.tsx'
-import { ChannelPage, Import, ImportInfo, NotePage } from '../Notes.tsx'
-import { Settings } from '../Settings.tsx'
-import { Follow, newProject } from './projects.tsx'
+import { ChannelPage, ImportInfo, NotePage } from '../Notes.tsx'
+import { Follow } from './projects.tsx'
 import { measured } from './spaces.ts'
 import type { View } from './geometry.ts'
 
-export const PANELS: Record<string, [string, string]> = { about: ['group', 'About'], reading: ['reading', 'Reading'], import: ['import', 'Import'], settings: ['settings', 'Settings'], everyone: ['reading', 'What everyone reads'], discord: ['chat', 'Discord'], info: ['note', 'Import'], page: ['note', 'Note'], new: ['plus', 'New project'] }
+export const PANELS: Record<string, [string, string]> = { about: ['group', 'About'], reading: ['reading', 'Reading'], everyone: ['reading', 'What everyone reads'], discord: ['chat', 'Discord'], info: ['note', 'Import'], page: ['note', 'Note'], bring: ['import', 'Import'] }
 
 export function Panel({ v, px, board }: { v: View, px: number, board: string }) {
   const box = useRef<HTMLDivElement>(null), near = px > 150, name = v.text
-  useLayoutEffect(() => { const e = box.current; if (!e || name === 'new' || name === 'logo') return; const f = () => measured(name === 'page' ? v.at + '~' : v.at, e.offsetHeight); f(); const o = new ResizeObserver(f); o.observe(e); return () => o.disconnect() }, [near, v.at, name])
+  useLayoutEffect(() => { const e = box.current; if (!e || name === 'bring' || name === 'logo') return; const f = () => measured(name === 'page' ? v.at + '~' : v.at, e.offsetHeight); f(); const o = new ResizeObserver(f); o.observe(e); return () => o.disconnect() }, [near, v.at, name])
   if (name === 'logo') return <div className="centre"><img src="/logo/semf.white.svg" alt="Society for Multidisciplinary and Fundamental Research" draggable={false} /><h1>{NAME}</h1></div>
-  if (name === 'new') return <button className="new" onClick={() => go('/' + newProject(board))}><Icon name="plus" />New project</button>
+  if (name === 'bring') return <div className="bring"><button className="btn main" onClick={() => go(`/${board}/import`)}><Icon name="import" />Import</button><span>From Obsidian, Notion, GitHub, a website or files</span></div>
   const [icon, title] = PANELS[name] ?? ['note', '']
   // Too small to read: what it is, as large as fits.
   if (!near) return <div className="panel far"><Icon name={icon} /><span>{title}</span></div>
@@ -29,8 +28,6 @@ function inside(name: string, board: string, v: View): ReactNode {
   switch (name) {
     case 'about': return <About at={board} />
     case 'reading': return <><h1>Reading</h1><Shelf at={board} /></>
-    case 'import': return <><h1>Import</h1><Import at={board} /></>
-    case 'settings': return <Settings />
     case 'everyone': return <Everyone />
     case 'discord': return <Channels />
     case 'info': return <ImportInfo at={board} />
@@ -38,10 +35,25 @@ function inside(name: string, board: string, v: View): ReactNode {
   }
   return null
 }
+/** One's own is changed by pressing it. */
+function Picture({ at, src, name, own }: { at: string, src?: string, name: string, own: boolean }) {
+  const input = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false)
+  const change = async (f?: File) => { if (!f) return; setBusy(true); try { await upload(at + '/avatar', await square(f), f.name) } catch (e) { nexus.say((e as Error).message) } setBusy(false) }
+  if (!own) return <Avatar src={src} name={name} size={84} />
+  return <><button className={'portrait' + (busy ? ' busy' : '')} title="Change your picture" aria-label="Change your picture" disabled={busy} onClick={() => { input.current!.value = ''; input.current!.click() }}><Avatar src={src} name={name} size={84} /><span><Icon name="draw" /></span></button>
+    <input ref={input} type="file" accept="image/*" hidden onChange={e => void change(e.target.files?.[0])} /></>
+}
+/** The middle of it, no larger than it is ever shown. */
+async function square(f: File): Promise<Blob> {
+  const image = await createImageBitmap(f).catch(() => undefined); if (!image) throw new Error('That isn\'t a picture this browser can read')
+  const s = Math.min(image.width, image.height), c = document.createElement('canvas'); c.width = c.height = Math.min(512, s)
+  c.getContext('2d')!.drawImage(image, (image.width - s) / 2, (image.height - s) / 2, s, s, 0, 0, c.width, c.height)
+  return new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('That picture could not be read')), 'image/png'))
+}
 function About({ at }: { at: string }) {
   const it = useRay<Player>(at, 1), own = useMe() === at, name = String(it.name.one ?? ''), loaded = useLoaded(at), { value: related } = useRun(at, 'related', {})
   const put = (field: 'name' | 'about' | 'sites') => (x: string) => x ? it[field].set(x) : it[field].remove()
-  return <><div className="face"><label title={own ? 'Change your picture' : undefined} style={{ cursor: own ? 'pointer' : 'inherit' }}><Avatar src={picture(it.avatar.one, at + '/avatar')} name={name || at} size={84} />{own && <input type="file" accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; if (f) void upload(at + '/avatar', f).catch(x => nexus.say(x.message)) }} />}</label>
+  return <><div className="face"><Picture at={at} src={picture(it.avatar.one, at + '/avatar')} name={name || at} own={own} />
       <div className="grow"><Edit value={name} set={put('name')} may={own}><h1>{loaded || name ? name : ''}</h1></Edit><div className="dim">{at}</div></div></div>
     <div style={{ margin: '4px 0 12px' }}><Follow at={at} /></div>
     <Edit value={it.about.one ?? ''} set={put('about')} may={own} many placeholder="Say something about yourself"><Markdown text={it.about.one ?? ''} /></Edit>

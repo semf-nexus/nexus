@@ -196,9 +196,12 @@ export async function upload(at: string, file: File | Blob, name = 'name' in fil
 const listeners = new Set<() => void>()
 if (typeof window !== 'undefined') addEventListener('popstate', () => listeners.forEach(f => f()))
 /** Whoever draws the canvas flies there, if it can; asking is done over wherever one is. */
-export const travel: { to?: (path: string) => boolean, ask?: (text: string) => void } = {}
+export const travel: { to?: (path: string) => boolean, ask?: (text: string) => void, show?: (what: 'import' | 'settings') => void } = {}
 export function go(to: string, replace = false) {
   if (!replace && to.startsWith('/search') && travel.ask) return travel.ask(new URL(to, 'http://x').searchParams.get('q') ?? '')
+  // These aren't somewhere: they open over wherever one is.
+  const over = nexus.me && /^\/(?:@[^/]+\/)?(import|settings)$/.exec(to)?.[1]
+  if (!replace && over && travel.show) return travel.show(over as 'import' | 'settings')
   if (!replace && travel.to?.(to)) return
   step(to, replace)
 }

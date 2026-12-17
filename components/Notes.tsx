@@ -68,10 +68,10 @@ export async function bring(me: string, kind: string, title: string, some: Found
   await flush(); await nexus.run(at, 'indexed', { boards }); return at
 }
 
-export function Import({ at }: { at: string }) {
+export function Import({ at, close }: { at: string, close: () => void }) {
   const [kind, setKind] = useState('obsidian'), [source, setSource] = useState(''), [token, setToken] = useState(''), [boards, setBoards] = useState(true), [busy, setBusy] = useState(''), [over, setOver] = useState(false), input = useRef<HTMLInputElement>(null), k = KINDS[kind]
   useRay(at + '/notes', 2)
-  const done = (x: { at: string } | string) => { setBusy(''); go('/' + (typeof x === 'string' ? x : x.at)) }, fail = (e: Error) => { nexus.say(e.message); setBusy('') }
+  const done = (x: { at: string } | string) => { setBusy(''); close(); go('/' + (typeof x === 'string' ? x : x.at)) }, fail = (e: Error) => { nexus.say(e.message); setBusy('') }
   const start = (found: Found[], as = kind) => {
     const tops = new Set(found.map(f => f.path.split('/')[0])), folder = tops.size === 1 && found.some(f => f.path.includes('/')) ? [...tops][0] : found.length === 1 ? found[0].path.replace(/\.\w+$/, '') : 'Files', strip = found.every(f => f.path.startsWith(folder + '/'))
     setBusy('Reading…'); bring(at, as === 'obsidian' ? 'obsidian' : 'files', folder, strip ? found.map(f => ({ ...f, path: f.path.slice(folder.length + 1) })) : found, boards, (n, of) => setBusy(`${n} of ${of}`)).then(done, fail)
