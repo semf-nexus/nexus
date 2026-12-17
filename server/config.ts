@@ -6,14 +6,15 @@ if (existsSync('.env')) {
   for (const x of Object.keys(parseEnv(readFileSync('.env', 'utf8')))) if (process.env[x] === '') delete process.env[x]
 }
 const env = process.env
+const port = Number(env.PORT ?? 4000), dev = env.NEXUS_DEV === '1', here = `http://localhost:${port}`
 export const config = {
-  port: Number(env.PORT ?? 4000),
+  port,
   host: env.HOST ?? '127.0.0.1',
-  /** Where people reach it: logins come back here, and only pages from here may connect. */
-  url: (env.PUBLIC_URL ?? `http://localhost:${env.PORT ?? 4000}`).replace(/\/$/, ''),
+  /** Where people reach it: logins come back here, and only pages from here may connect. In development on this machine that follows PORT. */
+  url: (!env.PUBLIC_URL || dev && /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(env.PUBLIC_URL) ? here : env.PUBLIC_URL).replace(/\/$/, ''),
   data: env.DATA ?? '.data',
   /** In development pages come from Next; also allows logging in as anyone, so only ever on this machine. */
-  dev: env.NEXUS_DEV === '1',
+  dev,
   next: Number(env.NEXT_PORT ?? 4001),
   discord: { token: env.DISCORD_BOT_TOKEN, guild: env.DISCORD_GUILD_ID, member: env.DISCORD_MEMBER_ROLE_ID, days: Number(env.DISCORD_BACKFILL_DAYS ?? 3650) },
   model: {

@@ -147,6 +147,7 @@ server.on('upgrade', (request, stream, head) => {
   })
   to.on('error', () => stream.destroy()); stream.on('error', () => to.destroy())
 })
-server.listen(config.port, config.host, () => log(`${config.url}${config.dev ? ' (development)' : ''}`))
+server.on('error', (e: NodeJS.ErrnoException) => { log(e.code === 'EADDRINUSE' ? `Port ${config.port} is already used by something else: stop that, or set another PORT` : e.code === 'EACCES' ? `Port ${config.port} is not allowed: below 1024 is only for root` : e); process.exit(1) })
+server.listen(config.port, config.host, () => log(config.dev ? `Open ${config.url} (development)` : `Open ${config.url} (listening on ${config.host}:${config.port})`))
 process.on('uncaughtException', e => log('uncaught:', e))
 process.on('unhandledRejection', e => log('unhandled:', e))
