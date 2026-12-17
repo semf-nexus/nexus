@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "ES2024", "lib": ["ES2024", "ESNext", "DOM", "DOM.Iterable"],
+    "module": "ESNext", "moduleResolution": "bundler",
+    "strict": true, "noEmit": true, "skipLibCheck": true,
+    "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "verbatimModuleSyntax": true,
+    "isolatedModules": true, "resolveJsonModule": true, "esModuleInterop": true, "incremental": true,
+    "jsx": "react-jsx", "types": ["node", "react", "react-dom"], "plugins": [{ "name": "next" }]
+  },
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
+  "exclude": ["node_modules", "out"]
+}

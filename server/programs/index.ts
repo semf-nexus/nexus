@@ -1,0 +1,6 @@
+import './search.ts'
+import './imports.ts'
+import './boards.ts'
+import './people.ts'
+import './history.ts'
+import './discord.ts'

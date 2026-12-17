@@ -1,0 +1,48 @@
+// Reading notes: what a markdown file says about itself. Used by pages (imports from this computer) and the server.
+export type Parsed = { title: string, text: string, tags: string[], links: string[], fields: Record<string, string> }
+
+export function parse(path: string, source: string): Parsed {
+  let text = source.replace(/^\uFEFF/, '').replaceAll('\r\n', '\n')
+  const fields: Record<string, string> = {}, tags: string[] = []
+  const front = /^---\n([\s\S]*?)\n---\n?/.exec(text)
+  if (front) {
+    text = text.slice(front[0].length)
+    let key = ''
+    for (const line of front[1].split('\n')) {
+      const pair = /^([\w -]+):\s*(.*)$/.exec(line), item = /^\s*-\s+(.*)$/.exec(line)
+      if (pair) { key = pair[1].trim().toLowerCase(); if (pair[2]) fields[key] = pair[2].replace(/^["']|["']$/g, '') }
+      else if (item && key) fields[key] = [fields[key], item[1].replace(/^["']|["']$/g, '')].filter(Boolean).join(', ')
+    }
+    for (const x of (fields.tags ?? fields.tag ?? '').replace(/[\[\]]/g, '').split(/[,\s]+/)) if (x) tags.push(tag(x))
+  }
+  const prose = text.replace(/```[\s\S]*?```|`[^`\n]*`/g, '')
+  for (const m of prose.matchAll(/(?:^|[\s(])#([\p{L}_][\p{L}\p{N}_\/-]*)/gu)) tags.push(tag(m[1]))
+  const links = [...prose.matchAll(/!?\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g)].map(m => m[1].trim())
+  for (const m of prose.matchAll(/\]\((?!https?:|#|mailto:)([^)\s]+\.md)(?:#[^)]*)?\)/g)) { try { links.push(decodeURIComponent(m[1])) } catch { links.push(m[1]) } }
+  const file = path.split('/').pop()!.replace(/\.(md|markdown|mdx|txt|org|rst)$/i, '').replace(/ [0-9a-f]{32}$/, '')
+  const heading = /^#\s+(.+)$/m.exec(text.slice(0, 600))?.[1]
+  return { title: (fields.title || (/^(readme|index|untitled)$/i.test(file) ? heading : '') || file || 'Untitled').slice(0, 300), text: text.trim(), tags: [...new Set(tags.filter(Boolean))].slice(0, 40), links: [...new Set(links)], fields }
+}
+export const tag = (x: string) => x.trim().replace(/^#/, '').toLowerCase().replace(/\s+/g, '-').slice(0, 60)
+export const isNote = (path: string) => /\.(md|markdown|mdx|txt|org|rst)$/i.test(path) && !/(^|\/)(\.|node_modules\/|__MACOSX)/.test(path)
+
+/** A page of a website, or an exported one, as markdown. */
+export function fromHtml(html: string, base = ''): { title: string, text: string, links: string[], about: string, image: string, site: string } {
+  const meta = (name: string) => unescape(new RegExp(`<meta[^>]+(?:property|name)=["']${name}["'][^>]*?content=["']([^"']*)["']`, 'i').exec(html)?.[1]
+    ?? new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*?(?:property|name)=["']${name}["']`, 'i').exec(html)?.[1] ?? '')
+  const absolute = (x: string) => { try { const u = new URL(unescape(x), base || undefined); return /^https?:$/.test(u.protocol) ? u.href : '' } catch { return '' } }
+  const links = [...html.matchAll(/<a\b[^>]*?\shref=["']([^"'#]+)/gi)].map(m => absolute(m[1])).filter(Boolean)
+  const title = meta('og:title') || unescape((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '').trim())
+  let body = (/<(main|article)\b[^>]*>([\s\S]*)<\/\1>/i.exec(html)?.[2] ?? /<body[^>]*>([\s\S]*)<\/body>/i.exec(html)?.[1] ?? html)
+  body = body.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|noscript|svg|nav|footer|header|form|iframe|template)\b[\s\S]*?<\/\1>/gi, '')
+  body = body.replace(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (_, x) => `\n\n\`\`\`\n${x.replace(/<[^>]+>/g, '')}\n\`\`\`\n\n`)
+    .replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_, n, x) => `\n\n${'#'.repeat(+n)} ${x.replace(/<[^>]+>/g, ' ').trim()}\n\n`)
+    .replace(/<a\b[^>]*?\shref=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_, h, x) => { const t = x.replace(/<[^>]+>/g, ' ').trim(), to = absolute(h); return t && to ? `[${t}](${to})` : t })
+    .replace(/<img\b[^>]*?\ssrc=["']([^"']+)["'][^>]*>/gi, (_, x) => absolute(x) ? `![](${absolute(x)})` : '')
+    .replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, '**$2**').replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, '*$2*')
+    .replace(/<li\b[^>]*>/gi, '\n- ').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|section|tr|ul|ol|blockquote|table)>/gi, '\n\n').replace(/<[^>]+>/g, '')
+  return { title, links, about: meta('og:description') || meta('description'), image: absolute(meta('og:image')), site: meta('og:site_name'),
+    text: unescape(body).replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim() }
+}
+const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', eacute: 'é', copy: '©' }
+export const unescape = (x: string) => x.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (all, d, h, n) => { const c = d ? +d : h ? parseInt(h, 16) : -1; return c >= 0 ? c <= 0x10ffff ? String.fromCodePoint(c) : '' : NAMED[n] ?? all })
