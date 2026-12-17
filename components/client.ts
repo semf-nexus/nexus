@@ -45,8 +45,8 @@ class Client implements Instance {
     try {
       await fetch('/session')
       const socket = this.socket = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ray')
-      socket.onmessage = e => this.hear(JSON.parse(e.data))
-      socket.onclose = () => { this.loaded.clear(); this.people.clear(); for (const x of this.answers.values()) x.fail(new Error('The connection was lost')); this.answers.clear(); this.again() }
+      socket.onmessage = e => { this.heard.push(e.data); if (!this.due) { this.due = true; const wait = Math.min(300, this.cost * 2) - (performance.now() - this.last); wait > 0 ? setTimeout(() => this.take(), wait) : this.take() } }
+      socket.onclose = () => { this.take(); this.loaded.clear(); this.people.clear(); for (const x of this.answers.values()) x.fail(new Error('The connection was lost')); this.answers.clear(); this.again() }
       socket.onopen = () => {
         this.retry = 500; this.state = 'open'
         for (const [at, depths] of this.watches) socket.send(JSON.stringify({ watch: at, depth: Math.max(...depths.keys()) }))
@@ -59,6 +59,14 @@ class Client implements Instance {
   private again() { if (this.state !== 'closed') { this.state = 'closed'; this.tell('state') } setTimeout(() => this.connect(), this.retry = Math.min(this.retry * 1.7, 15_000)) }
   private send(x: object) { const s = JSON.stringify(x); if (this.socket?.readyState === 1) this.socket.send(s); else this.waiting.push(s) }
 
+  // What arrives while the page is still busy with what came before is taken in together, so that it is drawn once.
+  private heard: string[] = []; private due = false; private cost = 0; private last = 0
+  private take() {
+    const all = this.heard, start = performance.now(); this.heard = []; this.due = false
+    for (const x of all) this.hear(JSON.parse(x))
+    // Including the drawing that follows from it.
+    setTimeout(() => { this.last = performance.now(); this.cost = this.last - start }); this.last = performance.now()
+  }
   private hear(m: any) {
     if ('me' in m) { this.me = m.me ?? undefined; this.names = new Set(m.names); this.pending = m.session?.pending; this.known = true; this.tell('me') }
     if (m.snapshot) {

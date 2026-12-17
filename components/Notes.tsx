@@ -1,5 +1,5 @@
 'use client'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState, useMemo } from 'react'
 import { fileUrl, pageUrl, type Import as ImportShape, type Note } from '../nexus/Nexus.ts'
 import { isPart, untitled } from '../nexus/notes.ts'
 import { ago, Access, Edit, Go, Icon, Tags } from './ui.tsx'
@@ -74,16 +74,27 @@ export function ImportInfo({ at }: { at: string }) {
       <a className="btn" href={'/zip/' + at.split('/').map(encodeURIComponent).join('/')} download>Download all</a><button className="btn bad" onClick={() => { if (confirm('Remove this import and all its notes? What is on your boards from it goes too.')) { if (l) void unlink(at); go('/' + at.split('/')[0]); it.drop() } }}>Remove</button></div>}
     {share && <Share at={at} close={() => setShare(false)} />}</>
 }
+/** What the notes of an import are called, from all that could be meant by a name to the note: one list for all that show one, made again only when a name changes. */
+const named = new Map<string, { names: Map<string, string>, sign: string }>()
+function namesIn(home: string): Map<string, string> {
+  const had = named.get(home); if (had) return had.names
+  const it = { names: new Map<string, string>(), sign: '' }; let soon: ReturnType<typeof setTimeout> | undefined; named.set(home, it)
+  const build = () => {
+    soon = undefined; const g = nexus.graph, one = (at: string) => String(g.at(at).one?.value ?? '').toLowerCase(), all = g.children(home + '/pages').map(id => [`${home}/pages/${id}`, one(`${home}/pages/${id}/path`), one(`${home}/pages/${id}/title`)] as const), sign = JSON.stringify(all); if (sign === it.sign) return false
+    // The same name in more than one folder: the one that is named most exactly.
+    const best = new Map<string, number>(), names = new Map<string, string>(), say = (x: string, at: string, n: number) => { if (x && n > (best.get(x) ?? 0)) { best.set(x, n); names.set(x, at) } }
+    for (const [at, path, title] of all) for (const [x, n] of [[path, 4], [path.replace(/\.(md|markdown)$/, ''), 4]] as const) { say(x, at, n); for (let i = x.indexOf('/'); i >= 0; i = x.indexOf('/', i + 1)) say(x.slice(i + 1), at, 3); say(title, at, 1) }
+    it.names = names; it.sign = sign; return true
+  }
+  nexus.graph.follow(home, () => { soon ??= setTimeout(() => { if (build()) nexus.tell('names ' + home) }, 250) }); build(); return it.names
+}
 /** Links between notes, by the names they use for each other. */
 export function useResolve(at: string): Resolve {
-  const home = at.split('/').slice(0, 3).join('/'), pages = useRay(at.includes('/notes/') ? home : '', 3)
-  return (name, image) => {
+  const home = at.includes('/notes/') ? at.split('/').slice(0, 3).join('/') : ''; useEffect(() => home ? nexus.watch(home, 3) as unknown as () => void : undefined, [home]); useVersion('~names ' + home); const names = home ? namesIn(home) : undefined
+  return useMemo(() => (name, image) => {
     let x = name.replace(/^\.?\//, ''); try { x = decodeURIComponent(x) } catch {}
-    x = x.split('#')[0].toLowerCase(); const last = x.split('/').pop()!, bare = (y: string) => y.replace(/\.(md|markdown)$/, '')
-    // The same name in more than one folder: the one that is named most exactly.
-    let hit: any, most = 0; for (const p of pages.pages.each.values as any[]) { const path = String(p.path.one ?? '').toLowerCase(), n = path === x || bare(path) === x ? 4 : path.endsWith('/' + x) || bare(path).endsWith('/' + x) ? 3 : path.split('/').pop() === last || bare(path.split('/').pop()!) === last ? 2 : String(p.title.one).toLowerCase() === x ? 1 : 0; if (n > most) { most = n; hit = p } }
-    return hit && (image ? fileUrl(hit.$.at + '/content/file') : pageUrl(hit.$.at))
-  }
+    x = x.split('#')[0].toLowerCase(); const hit = names?.get(x) ?? names?.get(x.split('/').pop()!); return hit && (image ? fileUrl(hit + '/content/file') : pageUrl(hit))
+  }, [names])
 }
 /** A note as the file it would be. */
 const saveText = (title: string, text: string) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' })); a.download = `${title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'note'}.md`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000) }
