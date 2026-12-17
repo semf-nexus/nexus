@@ -3,28 +3,33 @@
 // they lie and what they lie in; nothing is moved by it, it is only how one looks. From far away one sees what they are
 // about, nearer what they are called, and near enough the things themselves.
 import type { Graph } from '../../ray/Graph.ts'
-import { isPart } from '../../nexus/notes.ts'
+import { isImage, isPart } from '../../nexus/notes.ts'
 import { folderOf } from '../../nexus/links.ts'
-import { ending } from '../../nexus/files.ts'
+import { ending, typeOf } from '../../nexus/files.ts'
 import { fileUrl } from '../../nexus/Nexus.ts'
 import type { Box, Point, View } from './geometry.ts'
 
 export const WAYS = { map: ['map', 'Map', 'What is alike lies together'], graph: ['graph', 'Graph', 'What links to what'], time: ['history', 'Timeline', 'When it is of'], folders: ['folder', 'Folders', 'As it was kept'], placed: ['hand', 'Placed', 'Where it was put'] } as const
 export type Way = keyof typeof WAYS
 /** Something to be shown: what it is like, whatever it is. */
-export type Thing = { id: string, title: string, w: number, h: number, group?: string, folder: string, when: number, rank: number, links: string[], kind: string, up?: string, /** What it looks like from afar: the picture of its first page. */ page?: string }
+export type Thing = { id: string, title: string, w: number, h: number, group?: string, folder: string, when: number, rank: number, links: string[], kind: string, up?: string, /** What it looks like from afar: the picture of its first page, */ page?: string, /** or one it shows, */ picture?: string, /** which can be all it is. */ only?: boolean }
 export type Topic = { id: string, title: string, about: string, up?: string, n: number, kind?: string }
 export type Region = Box & { id: string, title: string, about: string, level: number, hue: number, round: boolean, count: number, leaf: boolean }
 export type Laid = { way: Way, spots: Map<string, Point>, regions: Region[], things: Thing[], hue: Map<string, number>, weight: Map<string, number>, near: Map<string, string[]>, box: Box, scale: Map<string, number> }
 
 const CELL = { x: 322, y: 244 }, WIDE = 1.36, GREY = -1
 const one = (g: Graph, at: string) => g.at(at).one?.value, str = (x: unknown) => typeof x === 'string' ? x : ''
+/** The address of the picture a note is known by, and whether it is nothing else. */
+export function pictureOf(g: Graph, note: string): { picture?: string, only?: boolean } {
+  if (isImage(str(one(g, note + '/path')))) return { picture: fileUrl(note + '/content/file'), only: true }
+  const x = one(g, note + '/picture') as any; return typeof x === 'string' ? { picture: x } : typeof x?.['@'] === 'string' ? { picture: fileUrl(x['@']) } : {}
+}
 /** The notes of an import. */
 export function notes(g: Graph, at: string): { things: Thing[], topics: Topic[] } {
   const things: Thing[] = []
   for (const id of g.children(at + '/pages')) {
     const here = `${at}/pages/${id}`, path = str(one(g, here + '/path')), title = str(one(g, here + '/title')); if (!title || isPart(path, one(g, here + '/loose'))) continue; const sheet = ['pdf', 'epub', 'djvu', 'mobi', 'azw3', 'ps'].includes(ending(path))
-    things.push({ id, title, up: str((one(g, here + '/up') as any)?.['@']).split('/').pop() || undefined, page: ending(path) === 'pdf' ? fileUrl(here + '/content/file') + '?page=1&w=200' : undefined, ...sheet ? { w: 200, h: 270 } : { w: 280, h: 200 }, kind: 'note', group: str((one(g, here + '/in') as any)?.['@']).split('/').pop() || undefined, folder: folderOf(path, str(one(g, here + '/folder'))), when: Number(one(g, here + '/when')) || 0, rank: Number(one(g, here + '/n') ?? 1e3), links: g.at(here + '/links').map(e => str((e.value as any)?.['@']).split('/').pop()!).values.slice() })
+    things.push({ id, title, up: str((one(g, here + '/up') as any)?.['@']).split('/').pop() || undefined, page: ending(path) === 'pdf' ? fileUrl(here + '/content/file') + '?page=1&w=200' : undefined, ...pictureOf(g, here), ...sheet ? { w: 200, h: 270 } : { w: 280, h: 200 }, kind: 'note', group: str((one(g, here + '/in') as any)?.['@']).split('/').pop() || undefined, folder: folderOf(path, str(one(g, here + '/folder'))), when: Number(one(g, here + '/when')) || 0, rank: Number(one(g, here + '/n') ?? 1e3), links: g.at(here + '/links').map(e => str((e.value as any)?.['@']).split('/').pop()!).values.slice() })
   }
   const topics = g.children(at + '/topics').map(id => { const t = `${at}/topics/${id}`; return { id, title: str(one(g, t + '/title')), about: str(one(g, t + '/about')), up: str((one(g, t + '/in') as any)?.['@']).split('/').pop() || undefined, n: Number(one(g, t + '/n')) || 0, kind: str(one(g, t + '/kind')) || undefined } }).filter(t => t.title)
   return { things, topics }
@@ -36,7 +41,7 @@ export function anything(g: Graph, all: View[], title: (v: View) => string): { t
   for (const v of some) if (v.of) for (const e of g.at(v.of + '/links')) { const to = byOf.get(str((e.value as any)?.['@'])); if (to) links.get(v.id)!.push(to) }
   const frames = all.filter(v => v.kind === 'frame'), frame = (v: View) => frames.find(f => v.x + v.w / 2 > f.x && v.x + v.w / 2 < f.x + f.w && v.y + v.h / 2 > f.y && v.y + v.h / 2 < f.y + f.h)?.id
   return {
-    things: some.map(v => { const when = (v.of && Number(one(g, v.of + '/made') ?? one(g, v.of + '/when') ?? g.at(v.of + '/title').one?.when)) || g.at(v.at + '/kind').one?.when || 0; return { id: v.id, title: title(v), w: v.w, h: v.h, kind: v.kind, page: v.file && ending(v.file.name) === 'pdf' ? fileUrl(v.at + '/file') + '?page=1&w=200' : v.of && ending(str(one(g, v.of + '/path'))) === 'pdf' ? fileUrl(v.of + '/content/file') + '?page=1&w=200' : undefined, group: frame(v), folder: '', when, rank: 0, links: links.get(v.id)! } }),
+    things: some.map(v => { const when = (v.of && Number(one(g, v.of + '/made') ?? one(g, v.of + '/when') ?? g.at(v.of + '/title').one?.when)) || g.at(v.at + '/kind').one?.when || 0; return { id: v.id, title: title(v), w: v.w, h: v.h, kind: v.kind, page: v.file && ending(v.file.name) === 'pdf' ? fileUrl(v.at + '/file') + '?page=1&w=200' : v.of && ending(str(one(g, v.of + '/path'))) === 'pdf' ? fileUrl(v.of + '/content/file') + '?page=1&w=200' : undefined, ...v.kind !== 'image' ? v.of ? pictureOf(g, v.of) : {} : v.file ? /^image\/(?!vnd)/.test(typeOf(v.file.name, v.file.type)) ? { picture: fileUrl(v.at + '/file'), only: true } : {} : /^https?:/.test(v.url) ? { picture: v.url, only: true } : {}, group: frame(v), folder: '', when, rank: 0, links: links.get(v.id)! } }),
     topics: frames.map((f, n) => ({ id: f.id, title: f.text, about: '', n })),
   }
 }

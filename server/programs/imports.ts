@@ -10,12 +10,12 @@ import type { Commit } from '../../ray/Graph.ts'
 import { uuid, valid } from '../../ray/Location.ts'
 import { entries } from '../../nexus/archive.ts'
 import { finder } from '../../nexus/links.ts'
-import { fromHtml, htmlNote, isHidden, isImage, isNote, isPage, isPart, mark, parse } from '../../nexus/notes.ts'
+import { fromHtml, htmlNote, isHidden, isImage, isNote, isPage, isPart, mark, parse, picturesIn } from '../../nexus/notes.ts'
 import { isDocument, typeOf } from '../../nexus/files.ts'
 import type { From as Was } from '../../nexus/Nexus.ts'
 import { config, log } from '../config.ts'
 import { get } from '../net.ts'
-import { can, inLine, ray, store, text } from '../programs.ts'
+import { can, inLine, quiet, ray, store, text } from '../programs.ts'
 import { organise } from './topics.ts'
 import { read } from './files.ts'
 import { value } from './search.ts'
@@ -280,8 +280,25 @@ export function link(at: string) {
   }
   // An image that no note shows is something by itself.
   for (const id of pages) { const here = `${at}/pages/${id}`, loose = isImage(value(here + '/path')[0] ?? '') && !shown.has(here); if (loose !== (graph.at(here + '/loose').one?.value === true)) list.push(loose ? graph.set(here + '/loose', true) : graph.drop(here + '/loose')) }
-  if (list.length) store.commit(...list)
+  list.push(...pictured(at, find)); if (list.length) store.commit(...list)
 }
+const places = (at: string) => { const one = (id: string, k: string) => value(`${at}/pages/${id}/${k}`)[0] ?? ''; return finder(graph.children(at + '/pages').map(id => ({ id, path: one(id, 'path'), title: one(id, 'title'), url: one(id, 'url') })), source_(at)) }
+const source_ = (at: string) => value(at + '/kind')[0] === 'repository' ? value(at + '/url')[0] : ''
+/** The first picture of each note, where that is not so already. */
+function pictured(at: string, find = places(at)): Commit[] {
+  const list: Commit[] = []
+  for (const id of graph.children(at + '/pages')) {
+    const here = `${at}/pages/${id}`, text = value(here + '/content/text')[0], path = value(here + '/path')[0] ?? ''; let next: unknown
+    for (const x of text ? picturesIn(text) : []) { const to = find(x, path); if (to && isImage(value(`${at}/pages/${to}/path`)[0] ?? '') && graph.has(`${at}/pages/${to}/content/file`)) { next = ref(`${at}/pages/${to}/content/file`); break } if (!to && /^https?:/i.test(x)) { next = x; break } }
+    const now = graph.at(here + '/picture').one?.value; if (JSON.stringify(now) !== JSON.stringify(next)) list.push(next ? graph.set(here + '/picture', next as any) : graph.drop(here + '/picture'))
+  }
+  if (graph.at(at + '/pictured').one?.value !== true) list.push(graph.set(at + '/pictured', true))
+  return list
+}
+const picture = (at: string) => quiet('pictures ' + at, 1500, () => { if (graph.has(at + '/kind') && !BUSY.has(value(at + '/status')[0] ?? '')) { const list = pictured(at); if (list.length) store.commit(...list) } })
+store.follow(c => { const at = /^(@[^/]+\/notes\/[^/]+)\/pages\/[^/]+\/content\/text$/.exec(c.at)?.[1]; if (at) picture(at) })
+// Those that were here before notes had any.
+setTimeout(() => { for (const player of graph.children('')) for (const at of imports(player, () => true)) if (graph.at(at + '/pictured').one?.value !== true) picture(at) }, 4000).unref()
 
 /** `topics` when its notes are to be put in topics; `asked` when someone waits for it, and it isn't only being kept up to date. */
 async function run(at: string, topics: boolean, asked: boolean, sure = false) {

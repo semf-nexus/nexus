@@ -4,6 +4,7 @@ import { fileUrl, type Project } from '../../nexus/Nexus.ts'
 import { untitled } from '../../nexus/notes.ts'
 import { nexus, ray, safe, useLoaded, useRay } from '../client.ts'
 import { Access, Avatar, Icon, Who, picture, Logo, iconUrl } from '../ui.tsx'
+import { pictureOf } from './ways.ts'
 import { Markdown } from '../Markdown.tsx'
 import { Chat } from '../Discord.tsx'
 import { Answered } from '../Search.tsx'
@@ -84,6 +85,9 @@ function NoteCard({ at, active, px }: { at: string, active?: boolean, px: number
   const n = useRay(at, 1), near = px > 110, c = useRay(near ? at + '/content' : '', 1), resolve = useResolve(near ? at : ''), loaded = useLoaded(at)
   if (loaded && !n.title.one) return <Hidden what="A note" />
   if (near && c.file.one && !c.text.one) return <FileView at={at + '/content/file'} f={c.file.one} px={px} active={active} title={n.title.one} more={safe(n.url.one) && <Origin url={n.url.one} />} />
+  // Too small to read, its picture says more than its words.
+  const shown = !active && px < 240 ? pictureOf(nexus.graph, at).picture : undefined
+  if (shown && px >= 16) return <div className="cardy">{px >= 46 && <header><span className="cut grow">{n.title.one}</span></header>}<img src={safe(shown)} alt="" loading="lazy" referrerPolicy="no-referrer" draggable={false} onError={e => { e.currentTarget.style.visibility = 'hidden' }} style={{ flex: 1, minHeight: 0, width: '100%', objectFit: 'cover', objectPosition: '50% 30%' }} /></div>
   return <div className="cardy"><header><Icon name="note" /><span className="cut grow">{n.title.one}</span>{safe(n.url.one) && <Origin url={n.url.one} />}</header><div className={'in' + (active ? ' scrolls' : '')}>{near && <Markdown text={untitled(String(c.text.one ?? ''), n.title.one).slice(0, active ? 1e5 : 1500)} resolve={resolve} />}</div></div>
 }
 /** Where it came from, opened there. */

@@ -11,19 +11,38 @@ export const NEAR = 130, NAMED = 46, OUTLINE = 28, PAGE = 16
 const HUES = ['#18a8ba', '#e6ba34', '#b18cff', '#4cc38a', '#fb923c', '#5b9bff', '#f28bc1', '#f8716f', '#8fd14f', '#d7a3ff', '#5fd6c6', '#ffd37a']
 export const hue = (n: number | undefined) => n === undefined || n < 0 ? '#8f99a8' : HUES[n % HUES.length]
 const MONO = `'Courier New', Courier, monospace`, TITLE = `Belleza, 'Gill Sans', sans-serif`
-type Look = { hover?: string, lit?: Set<string>, cards?: boolean, big?: number, from?: Map<string, Point>, t?: number }
+type Look = { hover?: string, lit?: Set<string>, cards?: boolean, big?: number, /** Nothing from elsewhere: then it can't be saved. */ own?: boolean, from?: Map<string, Point>, t?: number }
 
-// ---- First pages, seen from afar ----
-const pages = new Map<string, HTMLImageElement | undefined>(), painters = new Set<() => void>(); let coming = 0
-/** The picture of it if it is here, or else soon. A few at a time, what is looked at now first. */
-function pageOf(url: string): HTMLImageElement | undefined {
-  if (pages.has(url)) { const had = pages.get(url); if (had) { pages.delete(url); pages.set(url, had) } return had }
-  if (coming >= 6 || typeof Image === 'undefined') return
-  const i = new Image(), done = (is: boolean) => { coming--; if (is) pages.set(url, i); else setTimeout(() => pages.delete(url), 120_000); if (pages.size > 500) for (const [u, x] of pages) if (x) { pages.delete(u); break } for (const f of painters) f() }
-  coming++; pages.set(url, undefined); i.onload = () => done(true); i.onerror = () => done(false); i.src = url; return
+// ---- Pages and pictures, seen from afar ----
+/** Kept small: thousands of photographs as they are would fill any memory. */
+const SMALL = 420, KEEP = 700
+const pictures = new Map<string, HTMLCanvasElement | undefined>(), painters = new Set<() => void>(), missed = new Map<string, number>(); let coming = 0
+const foreign = (url: string) => !url.startsWith('/')
+/** The picture of it if it is here, or else, when it is `wanted`, soon. A few at a time, what is looked at now first. */
+function seenAs(url: string, wanted = true): HTMLCanvasElement | undefined {
+  if (pictures.has(url)) { const had = pictures.get(url); if (had) { pictures.delete(url); pictures.set(url, had) } return had }
+  if (!wanted || coming >= 6 || typeof Image === 'undefined') return
+  const i = new Image(), limit = setTimeout(() => done(false), 20_000); let over = false
+  const done = (is: boolean) => {
+    if (over) return; over = true; clearTimeout(limit); coming--
+    const w = i.naturalWidth || 300, h = i.naturalHeight || 200, k = Math.min(1, SMALL / Math.min(w, h), 1600 / Math.max(w, h)), e = document.createElement('canvas')
+    if (is) { e.width = Math.max(1, Math.round(w * k)); e.height = Math.max(1, Math.round(h * k)); const x = e.getContext('2d')!; x.imageSmoothingQuality = 'high'; try { x.drawImage(i, 0, 0, e.width, e.height); pictures.set(url, e) } catch { is = false } }
+    // It can still be on its way here: asked for again soon, and after that now and then.
+    if (!is) { const n = missed.get(url) ?? 0; missed.set(url, n + 1); setTimeout(() => { pictures.delete(url); for (const f of painters) f() }, n < 3 ? 4000 : 120_000) }
+    if (pictures.size > KEEP) for (const [u, x] of pictures) if (x) { pictures.delete(u); break }
+    for (const f of painters) f()
+  }
+  coming++; pictures.set(url, undefined); i.referrerPolicy = 'no-referrer'; i.decoding = 'async'; i.src = url; i.decode().then(() => done(true), () => done(i.complete && i.naturalWidth > 0))
 }
-/** From where on it is more than a dot. A page is known by its shape. */
-const outlined = (t: Thing) => t.page ? PAGE : OUTLINE
+const look = (t: Thing) => t.page ?? t.picture
+/** All the pictures in it, for who can't wait for them. */
+export async function gathered(l: Laid) { const all = l.things.map(look).filter(x => x !== undefined && !foreign(x)).slice(0, KEEP - 100) as string[]; for (let n = 0; n < 150; n++) { for (const x of all) seenAs(x); if (!coming && all.every(x => pictures.has(x))) return; await new Promise(f => setTimeout(f, 100)) } }
+/** From where on it is more than a dot. A page is known by its shape, a picture by what is on it. */
+const outlined = (t: Thing) => look(t) ? PAGE : OUTLINE
+/** Its name is written under it, not on it. */
+const named = (t: Thing) => !!t.page || !!t.only
+/** As much of the picture as fills this. */
+function fill(x: CanvasRenderingContext2D, i: HTMLCanvasElement, a: number, b: number, w: number, h: number) { const k = Math.max(w / i.width, h / i.height), sw = w / k, sh = h / k; x.drawImage(i, (i.width - sw) / 2, (i.height - sh) * 0.3, sw, sh, a, b, w, h) }
 
 const clamp = (a: number, x: number, b: number) => Math.max(a, Math.min(b, x))
 function wrap(x: CanvasRenderingContext2D, text: string, wide: number, lines: number): string[] {
@@ -88,23 +107,29 @@ export function draw(x: CanvasRenderingContext2D, l: Laid, c: Camera, size: { w:
   const dots = new Map<string, Path2D>()
   for (const [t, px, py, w] of seen) if (w < outlined(t)) { const key = hue(l.hue.get(t.id)) + (shown(t.id) ? 'f' : '2'), path = dots.get(key) ?? dots.set(key, new Path2D()).get(key)!, r = radius(t) * (t.id === o.hover ? 1.4 : 1); path.moveTo(px + r, py); path.arc(px, py, r, 0, 7) }
   for (const [key, path] of dots) { x.globalAlpha = key.endsWith('f') ? 0.92 : o.lit ? 0.16 : 0.38; x.fillStyle = key.slice(0, 7); x.fill(path) } x.globalAlpha = 1
-  for (const [t, px, py, w] of seen) if (w >= outlined(t) && (t.page ? w < NEAR || !o.cards : w < NAMED)) {
-    const h = t.h * z, a = px - w / 2, b = py - h / 2, on = t.id === o.hover; x.globalAlpha = shown(t.id) ? 1 : 0.35; x.beginPath(); x.roundRect(a, b, w, h, t.page ? 1.5 : clamp(2, w / 14, 5))
-    x.fillStyle = t.page ? '#f4f4f2' : '#101112'; x.fill(); const i = t.page ? pageOf(t.page) : undefined
-    if (i) { x.save(); x.clip(); x.drawImage(i, a, b, w, w * i.naturalHeight / i.naturalWidth); x.restore() }
+  let asked = 0
+  for (const [t, px, py, w] of seen) if (w >= outlined(t) && (look(t) ? w < NEAR || !o.cards : w < NAMED)) {
+    const h = t.h * z, on = t.id === o.hover, url = look(t), i = url && !(o.own && foreign(url)) ? seenAs(url, asked++ < KEEP - 200) : undefined, round = t.page ? 1.5 : clamp(2, w / 14, 5)
+    let W = w, H = h; if (i && t.only) { const k = Math.min(w / i.width, h / i.height); W = i.width * k; H = i.height * k }
+    const a = px - W / 2, b = py - H / 2, box = () => { x.beginPath(); x.roundRect(a, b, W, H, round) }; x.globalAlpha = shown(t.id) ? 1 : 0.35; box()
+    x.fillStyle = t.page ? '#f4f4f2' : '#101112'; x.fill()
+    // A note has its name above its picture, once that can be read.
+    const f = clamp(7, w / 9.5, 13), top = !named(t) && w >= NAMED ? f * 1.9 : 0
+    if (i) { x.save(); x.clip(); if (t.page) x.drawImage(i, a, b, w, w * i.height / i.width); else if (t.only) x.drawImage(i, a, b, W, H); else fill(x, i, a, b + top, w, h - top); x.restore() }
     else if (t.page) { x.fillStyle = '#c9c9c5'; for (let n = 0; n < 7; n++) x.fillRect(a + w * 0.14, b + h * (0.14 + n * 0.1), w * (n ? n === 6 ? 0.4 : 0.72 : 0.5), Math.max(0.7, h * 0.022)) }
-    x.strokeStyle = hue(l.hue.get(t.id)) + (on ? 'ff' : 'aa'); x.lineWidth = on ? 2 : 1; x.beginPath(); x.roundRect(a, b, w, h, t.page ? 1.5 : clamp(2, w / 14, 5)); x.stroke()
+    if (top) { x.font = `${f}px ${MONO}`; x.fillStyle = 'rgba(255,255,255,.88)'; x.textAlign = 'left'; x.textBaseline = 'top'; x.fillText(wrap(x, t.title, w - f * 1.2, 1)[0], a + f * 0.6, b + f * 0.45) }
+    x.strokeStyle = hue(l.hue.get(t.id)) + (on ? 'ff' : t.only && i ? '66' : 'aa'); x.lineWidth = on ? 2 : 1; box(); x.stroke()
   }
   x.globalAlpha = 1
-  if (o.hover) { const t = seen.find(s => s[0].id === o.hover); if (t && (t[3] < NAMED || t[0].page && t[3] < NEAR)) name(t[0], t[1], t[2], true) }
-  for (const [t, px, py, w] of seen) if (!t.page && w >= NAMED && (w < NEAR || !o.cards)) {
+  if (o.hover) { const t = seen.find(s => s[0].id === o.hover); if (t && (t[3] < NAMED || named(t[0]) && t[3] < NEAR)) name(t[0], t[1], t[2], true) }
+  for (const [t, px, py, w] of seen) if (!look(t) && w >= NAMED && (w < NEAR || !o.cards)) {
     const h = t.h * z, a = px - w / 2, b = py - h / 2, f = clamp(7, w / 9.5, 15); x.globalAlpha = shown(t.id) ? 1 : 0.4
     x.beginPath(); x.roundRect(a, b, w, h, 5); x.fillStyle = '#101112'; x.fill(); x.strokeStyle = hue(l.hue.get(t.id)) + (t.id === o.hover ? 'ff' : '88'); x.lineWidth = 1; x.stroke(); x.font = `${f}px ${MONO}`; x.fillStyle = 'rgba(255,255,255,.88)'; x.textAlign = 'left'; x.textBaseline = 'top'
     wrap(x, t.title, w - f * 1.2, Math.max(1, Math.floor((h - f) / (f * 1.25)))).forEach((s, i) => x.fillText(s, a + f * 0.6, b + f * 0.6 + i * f * 1.25))
   }
-  x.globalAlpha = 1; say(); for (const [t, px, py, w] of seen) if (w >= NAMED) taken.push([px - w / 2, py - t.h * z / 2, w, t.h * z])
+  x.globalAlpha = 1; say(); for (const [t, px, py, w] of seen) if (w >= NAMED || look(t) && w >= outlined(t)) taken.push([px - w / 2, py - t.h * z / 2, w, t.h * z])
   function name(t: Thing, px: number, py: number, sure = false) {
-    x.font = `11px ${MONO}`; const wide = sure ? 240 : t.page && t.w * z >= PAGE ? Math.max(56, t.w * z * 1.4) : clamp(86, t.w * z * 1.12, 160), lines = wrap(x, t.title, wide, 2), w = Math.max(...lines.map(s => x.measureText(s).width)), y = t.w * z < outlined(t) ? py + radius(t) + 4 : t.page ? py + t.h * z / 2 + 3 : py - lines.length * 6.5; if (!sure && !free(px - w / 2 - 3, y - 1, w + 6, lines.length * 13 + 2)) return false
+    x.font = `11px ${MONO}`; const wide = sure ? 240 : named(t) && t.w * z >= PAGE ? Math.max(56, t.w * z * 1.4) : clamp(86, t.w * z * 1.12, 160), lines = wrap(x, t.title, wide, 2), w = Math.max(...lines.map(s => x.measureText(s).width)), y = t.w * z < outlined(t) ? py + radius(t) + 4 : look(t) ? py + t.h * z / 2 + 3 : py - lines.length * 6.5; if (!sure && !free(px - w / 2 - 3, y - 1, w + 6, lines.length * 13 + 2)) return false
     taken.push([px - w / 2 - 3, y - 1, w + 6, lines.length * 13 + 2]); x.textAlign = 'center'; x.textBaseline = 'top'; x.strokeStyle = 'rgba(10,10,10,.8)'; x.lineWidth = 3.5; x.fillStyle = sure ? '#fff' : 'rgba(255,255,255,.66)'; lines.forEach((s, i) => { x.strokeText(s, px, y + i * 13); x.fillText(s, px, y + i * 13) }); return true
   }
   // Those that matter most are named first, and as many as there is room for.
@@ -138,7 +163,7 @@ export function Field({ laid, c, size, hover, lit }: { laid: Laid, c: Camera, si
 export function Still({ laid, c, w, h, dense }: { laid: Laid, c: Camera, w: number, h: number, dense: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   // Written as large as it is read, not as large as it is kept.
-  const [seen, again] = useState(0); useEffect(() => { const f = () => again(x => x + 1); if (!laid.things.some(t => t.page)) return; painters.add(f); return () => { painters.delete(f) } }, [laid])
+  const [seen, again] = useState(0); useEffect(() => { const f = () => again(x => x + 1); if (!laid.things.some(look)) return; painters.add(f); return () => { painters.delete(f) } }, [laid])
   useLayoutEffect(() => { const s = Math.max(0.2, dense), e = ref.current!, k = Math.min(2, devicePixelRatio || 1) * Math.min(1, 1600 / (Math.max(w, h) * s)); draw(ready(e, w * s, h * s, k), laid, { x: c.x, y: c.y, z: c.z * s }, { w: w * s, h: h * s }) }, [laid, c.x, c.y, c.z, w, h, dense, seen])
   return <canvas ref={ref} style={{ position: 'absolute', left: 0, top: 0, width: w, height: h, pointerEvents: 'none' }} aria-hidden />
 }

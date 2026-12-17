@@ -27,3 +27,7 @@ test('also on the web, and in Notion', () => {
 test('web pages kept as files lead to each other', () => {
   const x = htmlNote('site/a.html', '<title>A</title><body><a href="b.html">B</a> <a href="https://x.org/">X</a> <img src="../i/p.png"></body>'); assert.equal(x.title, 'A'); assert.match(x.text, /\[B\]\(\/site\/b\.html\)/); assert.match(x.text, /\(https:\/\/x\.org\/\)/); assert.match(x.text, /!\[\]\(\/i\/p\.png\)/)
 })
+test('the first picture of a note is found, however it is written, and a badge is none', async () => {
+  const { picturesIn } = await import('../nexus/notes.ts')
+  assert.deepEqual(picturesIn('![build](https://img.shields.io/x.svg) a ![[My photo.png|300]] ![x](img/a%20b.jpg "t") <img width=3 src="c.svg"> `![no](no.png)` ![[other note]] ![y](https://a.org/pic?id=1)'), ['My photo.png', 'img/a%20b.jpg', 'c.svg', 'https://a.org/pic?id=1'])
+})

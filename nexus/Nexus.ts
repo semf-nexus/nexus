@@ -86,6 +86,8 @@ export type Note = {
   from: From
   /** The topic it is in, and how telling it is for it: the most comes first. */
   in: Ref, n: number
+  /** The first picture in it, to know it by from afar. */
+  picture: Ref | string
   /** What it was kept in, when its path doesn't say. */
   folder: string
   /** The note it is a detail of: it lies around that one, smaller. */

@@ -34,6 +34,15 @@ export function mark(text: string): string {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36)
 }
 export const isImage = (path: string) => /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(path)
+/** The pictures a text shows, in order, but for those that only say how something is doing. */
+export function picturesIn(text: string): string[] {
+  const out: string[] = []
+  for (const m of text.replace(/```[\s\S]*?```|`[^`\n]*`/g, '').matchAll(/!\[\[([^\]|#\n]+)[^\]\n]*\]\]|!\[[^\]]*\]\(\s*(?:<([^>\n]+)>|((?:[^()\s]|\([^()\s]*\))+))|<img\b[^>]*?\ssrc\s*=\s*["']([^"'\n]+)["']/gi)) {
+    const x = (m[1] ?? m[2] ?? m[3] ?? m[4]).trim(); if (/^data:/i.test(x) || /shields\.io|badge|codecov|travis-ci|circleci|\/workflows\/|visitor|hits\./i.test(x)) continue
+    if (/^https?:/i.test(x) || isImage(x.split(/[?#]/)[0])) out.push(x)
+  }
+  return out
+}
 /** Only a part of the note that shows it. */
 export const isPart = (path: string, loose: unknown) => isImage(path) && loose !== true
 /** What isn't anyone's to read: hidden files, and what programs were made with. */
