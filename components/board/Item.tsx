@@ -1,0 +1,88 @@
+'use client'
+import { memo, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { fileUrl, type Project } from '../../nexus/Nexus.ts'
+import { nexus, ray, safe, useLoaded, useRay } from '../client.ts'
+import { Access, Avatar, Icon, Who, picture } from '../ui.tsx'
+import { Markdown } from '../Markdown.tsx'
+import { Chat } from '../Discord.tsx'
+import { Answered } from '../Search.tsx'
+import { useResolve } from '../Notes.tsx'
+import { Cover, STATUS } from '../Reading.tsx'
+import { COLORS, STROKE, TEXT, boundary, dashes, ends, fit, isLine, smooth, views, type Point, type View } from './geometry.ts'
+
+export const Drawn = memo(function Drawn({ v, a, b }: { v: View, a: Point, b: Point }) {
+  const c = COLORS[v.color], w = STROKE[v.size], pad = w * 5 + 10, x = Math.min(a.x, b.x) - pad, y = Math.min(a.y, b.y) - pad, r = Math.atan2(b.y - a.y, b.x - a.x), head = w * 2.4 + 6, d = `M${a.x - x} ${a.y - y}L${b.x - x} ${b.y - y}`
+  return <svg className="item" data-id={v.id} style={{ left: x, top: y, zIndex: v.z, width: Math.abs(a.x - b.x) + pad * 2, height: Math.abs(a.y - b.y) + pad * 2, pointerEvents: 'none', overflow: 'visible' }}>
+    <path d={d} stroke="transparent" strokeWidth={w + 14} style={{ pointerEvents: v.locked ? 'none' : 'stroke' }} /><path d={d} stroke={c} strokeWidth={w} strokeLinecap="round" strokeDasharray={dashes(v.dash, w)} />
+    {v.kind === 'arrow' && <path d={`M${b.x - x - Math.cos(r - 0.45) * head} ${b.y - y - Math.sin(r - 0.45) * head}L${b.x - x} ${b.y - y}L${b.x - x - Math.cos(r + 0.45) * head} ${b.y - y - Math.sin(r + 0.45) * head}`} fill="none" stroke={c} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" />}
+    {v.text && <text x={(a.x + b.x) / 2 - x} y={(a.y + b.y) / 2 - y} fill={c} fontSize={TEXT[v.size] * 0.75} textAnchor="middle" dominantBaseline="middle" stroke="#0a0a0a" strokeWidth={6} paintOrder="stroke">{v.text}</text>}</svg>
+})
+type Props = { v: View, editing?: boolean, active?: boolean, done?: () => void, level?: number, px: number, board: string }
+/** Everything on a board but lines. `px` is how wide it is on the screen: nothing is loaded for what can't be read. */
+export const Thing = memo(function Thing({ v, editing, active, done, level = 0, px, board }: Props) {
+  return <div className={'item' + (v.locked ? ' locked' : '')} data-id={v.kind === 'frame' ? undefined : v.id} style={{ left: v.x, top: v.y, width: v.w, height: v.h, zIndex: v.kind === 'frame' ? 0 : v.z }}>
+    <Inside {...{ v, editing, active, done, level, px, board }} />
+    {v.versions > 1 && !level && <button className="tag made versions" title="Two people wrote here at the same time. Click to put both together" onClick={() => { const t = ray(v.at).text; t.set([...new Set(t.all)].join('\n\n')) }}>{v.versions} versions</button>}</div>
+}, (a, b) => a.v === b.v && a.editing === b.editing && a.active === b.active && a.board === b.board && Math.round(Math.log2(a.px) * 2) === Math.round(Math.log2(b.px) * 2))
+
+function Words({ v, editing, done, style, className = '', markdown }: { v: View, editing?: boolean, done?: () => void, style?: CSSProperties, className?: string, markdown?: boolean }) {
+  const box = useRef<HTMLTextAreaElement>(null), last = useRef(v.text), [text, set] = useState(v.text), timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const write = (x: string) => { clearTimeout(timer.current); if (x !== last.current) { last.current = x; ray(v.at).text.set(x) } }, grow = () => { const e = box.current; if (e && v.kind === 'text' && e.scrollHeight > v.h + 2) ray(v.at).h.set(e.scrollHeight) }
+  const live = useRef(text); live.current = text
+  useEffect(() => { if (!editing) return; set(v.text); last.current = v.text; const e = box.current!; e.focus(); e.select(); return () => write(live.current) }, [editing])
+  if (!editing) return markdown ? <Markdown text={v.text} /> : <div className={'words ' + className} style={style}>{v.text}</div>
+  return <textarea ref={box} className="words" style={{ ...style, textAlign: className.includes('mid') ? 'center' : undefined, height: '100%' }} value={text} onPointerDown={e => e.stopPropagation()} onChange={e => { const x = e.target.value; set(x); clearTimeout(timer.current); timer.current = setTimeout(() => { write(x); grow() }, 700) }} onBlur={() => { grow(); done?.() }} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') e.currentTarget.blur() }} />
+}
+function Inside({ v, editing, active, done, level = 0, px, board }: Props) {
+  const c = COLORS[v.color], w = STROKE[v.size], font = { fontSize: TEXT[v.size], color: c }
+  switch (v.kind) {
+    case 'text': return <Words {...{ v, editing, done }} style={font} />
+    case 'sticky': return <div className="sticky" style={{ background: v.color === 'white' ? COLORS.yellow : c }}><Words {...{ v, editing, done }} style={{ fontSize: TEXT[v.size] * 0.85, color: '#10191a' }} /></div>
+    case 'rectangle': case 'ellipse': case 'diamond': {
+      const p = { fill: v.fill === 'solid' ? c : v.fill === 'semi' ? c + '2e' : 'transparent', stroke: c, strokeWidth: w, strokeDasharray: dashes(v.dash, w), strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }, i = w / 2, { w: W, h: H } = v
+      return <><svg width="100%" height="100%" style={{ position: 'absolute', overflow: 'visible' }}>{v.kind === 'rectangle' ? <rect x={i} y={i} width={Math.max(0, W - w)} height={Math.max(0, H - w)} rx={5} {...p} /> : v.kind === 'ellipse' ? <ellipse cx={W / 2} cy={H / 2} rx={Math.max(0, W / 2 - i)} ry={Math.max(0, H / 2 - i)} {...p} /> : <path d={`M${W / 2} ${i}L${W - i} ${H / 2}L${W / 2} ${H - i}L${i} ${H / 2}Z`} {...p} />}</svg><div style={{ position: 'relative', height: '100%' }}><Words {...{ v, editing, done }} className="mid" style={{ ...font, color: v.fill === 'solid' ? '#0a1214' : c, fontSize: TEXT[v.size] * 0.85 }} /></div></>
+    }
+    case 'draw': return <svg width="100%" height="100%" style={{ overflow: 'visible', pointerEvents: 'none' }}><path d={smooth(v.points)} fill="none" stroke="transparent" strokeWidth={w + 12} style={{ pointerEvents: v.locked || level ? 'none' : 'stroke' }} /><path d={smooth(v.points)} fill={v.fill === 'none' ? 'none' : c + '2e'} stroke={c} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dashes(v.dash, w)} /></svg>
+    case 'frame': return <><div data-id={v.locked ? undefined : v.id} className="frame-name" style={{ fontSize: Math.min(60, Math.max(14, 14 * v.w / Math.max(60, px))), pointerEvents: 'auto' }}>{editing ? <input autoFocus className="field" defaultValue={v.text} onPointerDown={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur() }} onBlur={e => { if (e.target.value !== v.text) ray(v.at).text.set(e.target.value); done?.() }} /> : v.text || 'Frame'}</div><div className="frame-box" style={{ borderColor: v.color === 'white' ? undefined : c }} />{!v.locked && (['top', 'bottom', 'left', 'right'] as const).map(s => <div key={s} data-id={v.id} style={{ position: 'absolute', [s]: -5, ...(s === 'top' || s === 'bottom' ? { left: 0, right: 0, height: 10 } : { top: 0, bottom: 0, width: 10 }), pointerEvents: level ? 'none' : 'auto' }} />)}</>
+    case 'image': { const src = v.file?.file ? fileUrl(v.at + '/file') : safe(v.url); return src ? v.file?.type === 'application/pdf' ? <div className="cardy"><header><Icon name="note" /><span className="cut">{v.file.name}</span></header>{active ? <iframe title={v.file.name} src={src} style={{ flex: 1, border: 0 }} /> : <div className="in dim"><a className="link" href={src} target="_blank" rel="noopener">Open the PDF</a></div>}</div> : v.file?.type?.startsWith('video/') ? <video className="fill" src={src} controls style={{ width: '100%', height: '100%', background: '#000', borderRadius: 4 }} /> : v.file?.type?.startsWith('audio/') ? <div className="cardy"><header><span className="cut">{v.file.name}</span></header><audio src={src} controls style={{ width: '100%' }} /></div> : v.file && !v.file.type?.startsWith('image/') ? <div className="cardy"><header><Icon name="note" /><a className="cut" href={src} download>{v.file.name}</a></header></div> : <img src={src} alt={v.text || v.file?.name || ''} draggable={false} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'fill', display: 'block', borderRadius: 3 }} /> : <div className="cardy"><div className="in dimmer">Uploading…</div></div> }
+    case 'embed': return <Embed {...{ v, active, px }} />
+    case 'note': return v.of ? <NoteCard at={v.of} {...{ active, px }} /> : <div className="cardy"><div className={'in' + (active ? ' scrolls' : '')}>{editing ? <Words {...{ v, editing, done }} style={{ fontSize: 13 }} /> : v.text ? <Markdown text={v.text} /> : <span className="dimmer">Double-click to write</span>}</div></div>
+    case 'space': return v.of ? <Space at={v.of} v={v} level={level} px={px} /> : null
+    case 'reading': return v.of ? <ReadingCard at={v.of} /> : null
+    case 'ref': return v.of ? <RefCard at={v.of} /> : null
+    case 'chat': return v.of ? <div className="cardy" style={{ background: '#313338' }}>{px > 90 ? <div className={active ? 'in scrolls' : 'in'} style={{ padding: 0 }}><Chat at={v.of} from={v.chat?.from} count={v.chat?.count} /></div> : null}</div> : null
+    case 'question': return <div className="cardy" style={{ borderColor: 'rgba(24,168,186,.8)' }}><header><Icon name="question" /><div className="grow">{editing ? <Words {...{ v, editing, done }} style={{ height: 40 }} /> : v.text || <span className="dimmer">Double-click to ask</span>}</div></header><div className={'in' + (active ? ' scrolls' : '')}>{v.answer ? <Answered a={v.answer} q={v.text} /> : <span className="dimmer">{v.text ? 'Looking through what everyone who sees this may read…' : 'Its answer uses only what everyone who can see this board may read.'}</span>}</div></div>
+  }
+  return null
+}
+function Embed({ v, active, px }: { v: View, active?: boolean, px: number }) {
+  const p = v.preview, frame = safe(p?.frame), host = (() => { try { return new URL(v.url).hostname.replace(/^www\./, '') } catch { return '' } })()
+  // Only other sites, over https, without the right to navigate this page or to anything of this one.
+  const may = frame?.startsWith('https://') && new URL(frame).origin !== location.origin
+  return <div className="cardy"><header><Icon name="embed" /><span className="cut grow">{p?.title || v.url}</span><a href={safe(v.url)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${host}`} title={host} style={{ display: 'grid' }}><Icon name="open" /></a></header>
+    {may && px > 170 ? <iframe title={p?.title ?? v.url} src={frame} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation" allow="fullscreen; picture-in-picture; encrypted-media" style={{ flex: 1, border: 0, background: '#fff', pointerEvents: active ? 'auto' : 'none' }} />
+      : <div className="in">{safe(p?.image) && <img src={safe(p?.image)} alt="" draggable={false} referrerPolicy="no-referrer" style={{ width: '100%', maxHeight: '65%', objectFit: 'cover', borderRadius: 4 }} />}<p style={{ margin: '8px 0' }}>{p?.about}</p><span className="dimmer">{host}{p && !frame && ' doesn\'t let itself be shown inside other sites'}</span></div>}</div>
+}
+function Hidden({ what }: { what: string }) { return <div className="cardy"><div className="in dimmer" style={{ display: 'grid', placeItems: 'center', textAlign: 'center' }}><span><Icon name="lock" /><br />{what} you can't see</span></div></div> }
+function NoteCard({ at, active, px }: { at: string, active?: boolean, px: number }) {
+  const n = useRay(at, 1), near = px > 110, c = useRay(near ? at + '/content' : '', 1), resolve = useResolve(near ? at : ''), loaded = useLoaded(at)
+  if (loaded && !n.title.one) return <Hidden what="A note" />
+  return <div className="cardy"><header><Icon name="note" /><span className="cut">{n.title.one}</span></header><div className={'in' + (active ? ' scrolls' : '')}>{near && (c.file.one && !c.text.one ? <img src={fileUrl(at + '/content/file')} alt="" style={{ maxWidth: '100%' }} draggable={false} /> : <Markdown text={String(c.text.one ?? '').slice(0, active ? 1e5 : 1500)} resolve={resolve} />)}</div></div>
+}
+function ReadingCard({ at }: { at: string }) {
+  const r = useRay(at, 1), loaded = useLoaded(at), w = r.wikipedia.one, title = String(r.title.one ?? ''); if (loaded && !title) return <Hidden what="Something read" />
+  const part = r.status.one === 'read' ? 1 : r.of.one ? r.at.one / r.of.one : (r.at.one ?? 0) / 100
+  return <div className="cardy"><div className="in" style={{ display: 'flex', gap: 12 }}><Cover src={r.image.one || w?.image} title={title} /><div className="grow"><b style={{ color: '#fff' }}>{title}</b><div className="dim">{r.by.one}</div><div className="bar" style={{ margin: '8px 0' }}><i style={{ width: Math.min(100, part * 100) + '%' }} /></div><div className="flex" style={{ gap: 5 }}><Who at={at.split('/')[0]} size={16} /><span className="dimmer">{STATUS[r.status.one]}</span></div>{w && <a className="link" href={safe(w.url)} target="_blank" rel="noopener noreferrer">Wikipedia</a>}</div></div></div>
+}
+function RefCard({ at }: { at: string }) {
+  const x = useRay(at, 1), loaded = useLoaded(at), name = String(x.name.one ?? x.title.one ?? at); if (loaded && !x.name.one && !x.title.one) return <Hidden what="Someone or something" />
+  return <div className="cardy"><div className="in flex" style={{ alignItems: 'center' }}><Avatar src={picture(x.avatar.one, at + '/avatar')} name={name} size={40} /><div className="grow"><b style={{ color: '#fff' }}>{name}</b><div className="dim cut">{x.about.one ?? at}</div></div></div></div>
+}
+/** A Space seen from outside: all of it within its boundary, as small as needed. Zooming in on it goes in. */
+function Space({ at, v, level, px }: { at: string, v: View, level: number, px: number }) {
+  const near = px > 130 && level < 3, p = useRay<Project>(at, near ? 3 : 1), loaded = useLoaded(at)
+  if (loaded && !p.title.one) return <div className="space" style={{ borderStyle: 'dashed' }}><div className="name dim"><Icon18 /> A Space you can't see into</div></div>
+  const all = near ? views(nexus.graph, at) : [], b = boundary(all), f = fit(b, v.w, v.h), find = (id: string) => all.find(x => x.id === id)
+  return <div className="space"><div className="name" style={{ fontSize: 17 }}><Icon18 /><span className="cut grow">{p.title.one}</span>{!level && <Access at={at} word={false} />}</div>{near && <div className="inside items still" style={{ transform: `translate(${f.x}px, ${f.y}px) scale(${f.s}) translate(${-b.x}px, ${-b.y}px)` }}>{all.map(x => { if (isLine(x)) { const [a, c] = ends(x, find); return <Drawn key={x.id} v={x} a={a} b={c} /> } return <Thing key={x.id} v={x} board={at} level={level + 1} px={x.w * f.s * px / v.w} /> })}</div>}</div>
+}
+const Icon18 = () => <span style={{ width: 18, display: 'grid' }} className="link"><Icon name="space" /></span>

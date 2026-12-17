@@ -1,7 +1,7 @@
 // One open page. It follows locations, and is sent what its caller may read of them, as it changes.
 import { allows, mayCommit, system, who } from '../ray/Access.ts'
 import type { Commit, Entry } from '../ray/Graph.ts'
-import { WHO, depth, under, valid } from '../ray/Location.ts'
+import { WHO, depth, join, parent, under, upwards, valid } from '../ray/Location.ts'
 import { sessionOf, session as sessionRuns, changed, type Session } from './Auth.ts'
 import { log } from './config.ts'
 import { programs, store } from './programs.ts'
@@ -41,7 +41,10 @@ export class Connection {
     if (max === undefined) return
     const caller = this.caller, entries: [string, Entry][] = []
     for (const x of store.graph.walk(at, max)) if (allows(store.graph, caller, x)) for (const e of store.graph.at(x)) entries.push([x, e])
-    this.send({ snapshot: at, depth: max, entries })
+    // What is said above it about who may, so that a page knows what it can do here.
+    const above: [string, Entry][][] = []
+    if (allows(store.graph, caller, at)) for (const x of upwards(parent(at))) for (const m of ['', '=', '&='] as const) { const place = join(x, m, WHO); above.push([[place, null as any], ...store.graph.at(place).map(e => [place, e] as [string, Entry])]) }
+    this.send({ snapshot: at, depth: max, entries, above })
   }
   /** Who may has changed here: what is followed around it is sent again, which takes away what may no longer be read. */
   again(around?: string) { for (const at of this.watches.keys()) if (!around || under(at, around) || under(around, at)) this.snapshot(at) }
@@ -57,6 +60,7 @@ export class Connection {
       else store.commit({ id: c.id, at: c.at, add: c.add?.map((x: any) => ({ id: x.id, value: x.value })), remove: c.remove, drop: c.drop ? true : undefined, who: caller.me })
     }
     if (refused.length) this.send({ reject: refused, why: [...why].join('. ') })
+    this.send({ ack: list.map(c => c?.id) })
   }
   follow(commit: Commit & { unsaid?: boolean }) {
     const near = [...this.watches].some(([at, max]) => (under(commit.at, at) && depth(commit.at, at) <= max) || (commit.drop && under(at, commit.at)))

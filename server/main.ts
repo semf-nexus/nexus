@@ -78,7 +78,7 @@ function still(request: IncomingMessage, response: ServerResponse, url: URL) {
 /** In development pages come from Next, through here, so that everything has one origin. */
 function pass(request: IncomingMessage, response: ServerResponse, url: URL) {
   const asset = url.pathname.startsWith('/_next') || url.pathname.startsWith('/__next') || (!url.pathname.startsWith('/@') && extname(url.pathname))
-  const to = http.request(config.next + (asset ? request.url : '/'), { method: request.method, headers: { ...request.headers, host: 'localhost:3000' } }, from => { response.writeHead(from.statusCode!, from.headers); from.pipe(response) })
+  const to = http.request(`http://localhost:${config.next}${asset ? request.url : '/'}`, { method: request.method, headers: { ...request.headers, host: `localhost:${config.next}` } }, from => { response.writeHead(from.statusCode!, from.headers); from.pipe(response) })
   to.on('error', () => end(response, 502, 'Next is still starting')); request.pipe(to)
 }
 
@@ -108,7 +108,7 @@ server.on('upgrade', (request, stream, head) => {
     return void connection
   }
   if (!config.dev) return void stream.destroy()
-  const to = net.connect(3000, 'localhost', () => {
+  const to = net.connect(config.next, 'localhost', () => {
     to.write(`GET ${request.url} HTTP/1.1\r\n` + request.rawHeaders.reduce((all, x, i) => i % 2 ? all + x + '\r\n' : all + x + ': ', '') + '\r\n')
     to.write(head); stream.pipe(to).pipe(stream)
   })

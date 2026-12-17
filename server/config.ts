@@ -9,7 +9,7 @@ export const config = {
   data: env.DATA ?? '.data',
   /** In development pages come from Next; also allows logging in as anyone, so only ever on this machine. */
   dev: env.NEXUS_DEV === '1',
-  next: 'http://localhost:3000',
+  next: Number(env.NEXT_PORT ?? 4001),
   discord: { token: env.DISCORD_BOT_TOKEN, guild: env.DISCORD_GUILD_ID, member: env.DISCORD_MEMBER_ROLE_ID, days: Number(env.DISCORD_BACKFILL_DAYS ?? 3650) },
   model: {
     url: env.MODEL_URL, key: env.MODEL_KEY, chat: env.CHAT_MODEL,
