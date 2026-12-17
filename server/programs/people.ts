@@ -7,6 +7,7 @@ import type { MapLink, MapNode, Person, Preview, Programs } from '../../nexus/Ne
 import { pageUrl } from '../../nexus/Nexus.ts'
 import { fromHtml } from '../../nexus/notes.ts'
 import { get, json } from '../net.ts'
+import { arxivId, papers, paperUrl } from '../papers.ts'
 import { can, quiet, ray, store, text, when } from '../programs.ts'
 import { dot, embedding, unit, words } from './model.ts'
 import { find, reads, theme, value } from './search.ts'
@@ -156,16 +157,16 @@ can({
   }),
   work: async (_, a) => {
     const q = text(a.text, 200); if (q.length < 2) return []
+    if (a.kind === 'paper' || arxivId(q) || doi(q)) {
+      const some = await papers(q), n = (x: number) => x.toLocaleString('en')
+      if (some.length || !/^https?:/.test(q)) return some.map(p => ({ title: text(p.title, 500), by: p.by.slice(0, 3).join(', '), url: paperUrl(p), about: [p.venue ?? (p.arxiv ? 'arXiv' : ''), p.venue && p.arxiv ? 'arXiv' : '', p.year, p.cited ? `cited ${n(p.cited)} times` : ''].filter(Boolean).join(' · '), image: '' }))
+    }
     if (/^https?:\/\/\S+$/.test(q)) { // An address says itself what it is.
-      const p = doi(q) ? undefined : await preview(q).catch(() => undefined)
+      const p = await preview(q).catch(() => undefined)
       if (p) return [{ title: text(p.title).replace(/ [-–—|] Wikipedia$/, ''), by: /wikipedia\.org/.test(q) ? '' : text(p.site), url: q, about: text(p.about, 200), image: text(p.image, 500) }]
     }
-    const [books, articles] = await Promise.all([
-      a.kind === 'paper' || a.kind === 'post' || doi(q) ? [] : json(`https://openlibrary.org/search.json?${new URLSearchParams({ q, limit: '5', fields: 'title,author_name,key,cover_i,first_publish_year,number_of_pages_median' })}`).then(x => x.docs as any[], () => []),
-      doi(q) ? json(`https://api.crossref.org/works/${encodeURIComponent(doi(q)!)}`).then(x => [x.message], () => []) : a.kind === 'paper' ? json(`https://api.crossref.org/works?${new URLSearchParams({ 'query.bibliographic': q, rows: '6', select: 'title,author,DOI,container-title' })}`).then(x => x.message.items as any[], () => []) : [],
-    ])
-    return [...books.map(b => ({ title: text(b.title), by: (b.author_name ?? []).slice(0, 3).join(', '), url: `https://openlibrary.org${b.key}`, about: String(b.first_publish_year ?? ''), image: b.cover_i ? `https://covers.openlibrary.org/b/id/${b.cover_i}-M.jpg` : '', pages: Number(b.number_of_pages_median) || undefined })),
-      ...articles.map(p => ({ title: text(p.title?.[0]), by: (p.author ?? []).slice(0, 3).map((x: any) => `${x.given ?? ''} ${x.family ?? ''}`.trim()).join(', '), url: `https://doi.org/${p.DOI}`, about: text(p['container-title']?.[0]), image: '' }))]
+    const books = a.kind === 'post' ? [] : await json(`https://openlibrary.org/search.json?${new URLSearchParams({ q, limit: '5', fields: 'title,author_name,key,cover_i,first_publish_year,number_of_pages_median' })}`).then(x => x.docs as any[], () => [])
+    return books.map(b => ({ title: text(b.title), by: (b.author_name ?? []).slice(0, 3).join(', '), url: `https://openlibrary.org${b.key}`, about: String(b.first_publish_year ?? ''), image: b.cover_i ? `https://covers.openlibrary.org/b/id/${b.cover_i}-M.jpg` : '', pages: Number(b.number_of_pages_median) || undefined }))
   },
   /** At `@public`: everything read by people you can see. At a player: what they read, and who else did. */
   readers: ({ at, caller }) => {

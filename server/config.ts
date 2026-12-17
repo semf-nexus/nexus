@@ -14,7 +14,7 @@ export const config = {
   url: (!env.PUBLIC_URL || dev && /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(env.PUBLIC_URL) ? here : env.PUBLIC_URL).replace(/\/$/, ''),
   data: env.DATA ?? '.data',
   /** In development pages come from Next, and one logs in as anyone. Never with what has to stay private. */
-  dev,
+  dev, openalex: env.OPENALEX_KEY,
   next: Number(env.NEXT_PORT ?? 4001),
   discord: { token: env.DISCORD_BOT_TOKEN, guild: env.DISCORD_GUILD_ID, member: env.DISCORD_MEMBER_ROLE_ID, days: Number(env.DISCORD_BACKFILL_DAYS ?? 3650) },
   model: {
