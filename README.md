@@ -11,6 +11,16 @@ npm run check && npm test
 
 To run it: copy `.env.example` to `.env`, then `npm run build && npm start`. Both that and `npm run dev` read `.env` in this folder; what is set in the shell goes before it. One process serves the static pages and the graph; put something that does https in front of it (and lets WebSockets through), and set `PUBLIC_URL`. Everything is in the `DATA` folder: that is the backup. Keep `key` with it, or the tokens in it can't be read.
 
+## To reverse before production
+
+For now the server runs `npm run dev` with `HOST=0.0.0.0`, open to the internet. Logging in as anyone is off there by itself, and so are Next's own tools, but it is slower, shows the source, and over http everything can be read along. When it goes live:
+
+- [ ] `npm run build && npm start` instead of `npm run dev`
+- [ ] `HOST=127.0.0.1` in `.env`, with something in front that does https (Caddy: `nexus.example.org { reverse_proxy 127.0.0.1:4000 }`)
+- [ ] `PUBLIC_URL=https://…` in `.env`, and the same address with each login provider (`PUBLIC_URL/login/<which>/back`)
+- [ ] Close `PORT` in the firewall; leave 80 and 443
+- [ ] Everyone logs in again: sessions from when it was http may have been seen
+
 ## Setting up
 
 **Discord.** Make an application at discord.com/developers. Under *Bot*, turn on the *Server Members* and *Message Content* intents. Invite it with View Channels and Read Message History. `DISCORD_MEMBER_ROLE_ID` is the role that makes someone a SEMF member. Only channels everyone in the server can see are read. `/nexus forget` removes someone's messages and stops keeping them.

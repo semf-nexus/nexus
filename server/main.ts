@@ -10,9 +10,9 @@ import type { File } from '../nexus/Nexus.ts'
 import { typeOf } from '../nexus/files.ts'
 import { zip } from './zip.ts'
 import { page as page_ } from './programs/files.ts'
-import { config, log } from './config.ts'
+import { anyone, config, log } from './config.ts'
 import { store } from './programs.ts'
-import { sessionOf, open, login, forget } from './Auth.ts'
+import { available, sessionOf, open, login, forget } from './Auth.ts'
 import { Socket } from './Socket.ts'
 import { Connection } from './Connection.ts'
 import './programs/index.ts'
@@ -108,9 +108,14 @@ function still(request: IncomingMessage, response: ServerResponse, url: URL) {
   response.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'no-cache' }).end(page)
 }
 /** In development pages come from Next, through here, so that everything has one origin. */
+const tool = (path: string) => { try { path = decodeURIComponent(path) } catch { return true } return /\/(_next\/+mcp|__next(?!js_font\/))/.test(path) }
+/** Next only talks to pages of its own address: what is from here is, to it. */
+const asNext = (request: IncomingMessage) => { const { referer, ...rest } = request.headers; return { ...rest, host: `localhost:${config.next}`, ...ours(request) && { origin: `http://localhost:${config.next}` } } }
 function pass(request: IncomingMessage, response: ServerResponse, url: URL) {
+  // Its tools (opening an editor, restarting) are not for others.
+  if (!anyone && (tool(url.pathname) || !/^(GET|HEAD)$/.test(request.method!))) return end(response, 404)
   const asset = url.pathname.startsWith('/_next') || url.pathname.startsWith('/__next') || (!url.pathname.startsWith('/@') && extname(url.pathname))
-  const to = http.request(`http://localhost:${config.next}${asset ? request.url : '/'}`, { method: request.method, headers: { ...request.headers, host: `localhost:${config.next}` } }, from => { response.writeHead(from.statusCode!, from.headers); from.pipe(response) })
+  const to = http.request(`http://localhost:${config.next}${asset ? url.pathname + url.search : '/'}`, { method: request.method, headers: asNext(request) }, from => { response.writeHead(from.statusCode!, from.headers); from.pipe(response) })
   to.on('error', () => end(response, 502, 'Next is still starting')); request.pipe(to)
 }
 
@@ -140,9 +145,9 @@ server.on('upgrade', (request, stream, head) => {
     const closed = socket.onclose; socket.onclose = () => { open_.delete(entry); closed() }
     return void connection
   }
-  if (!config.dev) return void stream.destroy()
+  if (!config.dev || !anyone && (!ours(request) || !/^\/_next\/hmr(\?|$)/.test(request.url ?? ''))) return void stream.destroy()
   const to = net.connect(config.next, 'localhost', () => {
-    to.write(`GET ${request.url} HTTP/1.1\r\n` + request.rawHeaders.reduce((all, x, i) => i % 2 ? all + x + '\r\n' : all + x + ': ', '') + '\r\n')
+    to.write(`GET ${request.url} HTTP/1.1\r\n` + Object.entries(asNext(request)).map(([k, v]) => `${k}: ${v}\r\n`).join('') + '\r\n')
     to.write(head); stream.pipe(to).pipe(stream)
   })
   to.on('error', () => stream.destroy()); stream.on('error', () => to.destroy())
@@ -151,3 +156,8 @@ server.on('error', (e: NodeJS.ErrnoException) => { log(e.code === 'EADDRINUSE' ?
 server.listen(config.port, config.host, () => log(config.dev ? `Open ${config.url} (development)` : `Open ${config.url} (listening on ${config.host}:${config.port})`))
 process.on('uncaughtException', e => log('uncaught:', e))
 process.on('unhandledRejection', e => log('unhandled:', e))
+if (config.dev && !anyone) {
+  log('Others can reach this: logging in as anyone is off')
+  if (!available().length) log('Nobody can log in: set up Discord, Google, GitHub or ORCID in .env')
+  if (/^https?:\/\/(localhost|127\.)/.test(config.url)) log('PUBLIC_URL has to be the address in the browser, or nothing can connect')
+}

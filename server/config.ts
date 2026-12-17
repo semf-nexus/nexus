@@ -13,7 +13,7 @@ export const config = {
   /** Where people reach it: logins come back here, and only pages from here may connect. In development on this machine that follows PORT. */
   url: (!env.PUBLIC_URL || dev && /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(env.PUBLIC_URL) ? here : env.PUBLIC_URL).replace(/\/$/, ''),
   data: env.DATA ?? '.data',
-  /** In development pages come from Next; also allows logging in as anyone, so only ever on this machine. */
+  /** In development pages come from Next. */
   dev,
   next: Number(env.NEXT_PORT ?? 4001),
   discord: { token: env.DISCORD_BOT_TOKEN, guild: env.DISCORD_GUILD_ID, member: env.DISCORD_MEMBER_ROLE_ID, days: Number(env.DISCORD_BACKFILL_DAYS ?? 3650) },
@@ -22,6 +22,10 @@ export const config = {
     embedUrl: env.EMBED_URL ?? env.MODEL_URL, embedKey: env.EMBED_KEY ?? env.MODEL_KEY, embed: env.EMBED_MODEL,
   },
 }
-if (config.dev && !['127.0.0.1', 'localhost', '::1'].includes(config.host)) throw new Error('NEXUS_DEV allows logging in as anyone: HOST has to be this machine')
+/** Logging in as anyone, in development: only where nobody else can come. */
+const LOCAL = /^(localhost|127\.0\.0\.1|\[?::1\]?)$/
+export const anyone = config.dev && LOCAL.test(config.host) && LOCAL.test(new URL(config.url).hostname)
+/** Also not when it came through something in front that others can reach. */
+export const alone = (headers: Record<string, unknown>) => anyone && LOCAL.test(String(headers.host ?? '').replace(/:\d+$/, '')) && !headers['x-forwarded-for'] && !headers['x-forwarded-host'] && !headers.forwarded
 mkdirSync(config.data, { recursive: true })
 export const log = (...x: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...x)
