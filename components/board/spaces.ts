@@ -23,13 +23,14 @@ export const above = (at: string): string | undefined => at === '' ? undefined :
 export const titleOf = (g: Graph, at: string) => at === '' ? NAME : isBio(at) ? g.has(at.split('/')[0] + '/name') ? 'About' : '' : String(g.at(at + '/title').one?.value ?? g.at(at + '/name').one?.value ?? (isVault(at) && g.has(at + '/kind') ? String(g.at(at + '/url').one?.value ?? '').replace(/^https?:\/\/(www\.)?/, '') || 'Import' : ''))
 
 /** An address, as a Space and what to look at in it. */
-export function route(path: string): { board: string, open?: string } | undefined {
+export function route(path: string): { board: string, open?: string, /** One thing in what is opened. */ row?: string } | undefined {
   const url = new URL(path, 'http://x'), p = url.pathname.split('/').filter(Boolean).map(x => { try { return decodeURIComponent(x) } catch { return x } }), [first, kind] = p
   if (!first || first === 'welcome' || first === 'search') return { board: '' }
   if (first === 'reading') return { board: '', open: 'everyone' }
   if (first === 'settings') return { board: nexus.me ?? '' }
   if (first === '@semf') return { board: '', open: 'discord' }
   if (!first.startsWith('@')) return undefined
+  if (kind === 'reading' && p[2]) return { board: first, open: 'reading', row: p.slice(0, 3).join('/') }
   if (kind === 'about') return { board: `${first}/about`, open: url.searchParams.get('at') ?? undefined }
   if (kind === 'projects' && p.length >= 3) return { board: p.slice(0, p.length - (p.length % 2 ? 0 : 1)).join('/'), open: url.searchParams.get('at') ?? undefined }
   if (kind === 'notes' && p[2]) return { board: p.slice(0, 3).join('/'), open: p[3] === 'pages' ? p[4] : url.searchParams.get('at') ?? undefined }

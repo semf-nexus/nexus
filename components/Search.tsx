@@ -11,7 +11,7 @@ const KIND: Record<string, string> = { note: 'note', project: 'space', item: 'st
 const FILTERS: [string, string[]][] = [['Everything', []], ['Projects', ['project', 'item', 'comment']], ['Notes', ['note']], ['Discord', ['message']], ['Reading', ['reading']], ['People', ['player']]]
 const mark = (text: string, q: string): ReactNode[] => { const w = (q.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []); if (!w.length) return [text]; return text.split(new RegExp(`(${w.join('|')})`, 'gi')).map((x, i) => i % 2 ? <mark key={i} style={{ background: 'rgba(24,168,186,.35)', color: '#fff' }}>{x}</mark> : x) }
 const snippet = (text: string, q: string) => { const t = text.replace(/\s+/g, ' '), w = q.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [], i = Math.min(...w.map(x => t.toLowerCase().indexOf(x)).filter(i => i >= 0), t.length); const from = i === t.length ? 0 : Math.max(0, i - 60); return (from ? '…' : '') + t.slice(from, from + 220) }
-const address = (f: Found) => f.kind === 'reading' ? `/${f.at.split('/')[0]}/reading` : f.url ?? '/' + f.at
+const address = (f: Found) => f.url ?? '/' + (f.kind === 'reading' ? f.at.split('/').slice(0, 3).join('/') : f.at)
 const Line = ({ f, q, on, click }: { f: Found, q: string, on?: boolean, click?: () => void }) => <Go to={address(f)} onClick={click} className="line" style={on ? { background: 'rgba(24,168,186,.16)' } : undefined}><span style={{ width: 18, display: 'grid' }} className="dim"><Icon name={KIND[f.kind] ?? 'note'} /></span><span className="grow"><span className="flex"><span className="name cut">{f.title}</span><span className="dimmer small right">{f.at.split('/')[0]}</span></span><span className="small dim" style={{ display: 'block' }}>{mark(snippet(f.text, q), q)}</span></span></Go>
 
 /** A model on this computer (Ollama and the like): asked by the page itself, so what is asked stays here. */
@@ -31,7 +31,7 @@ export function SearchBox({ close, start = '', here = '' }: { close: () => void,
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()) }, 180); return () => clearTimeout(t) }, [text])
   const { value } = useRun(q ? '@public' : undefined, 'search', { text: q, kinds: FILTERS[kind][1], count: 30 }), kinds = FILTERS[kind][1], now = text.trim()
   // Where one is comes first, then what else is on this page, then what only the server knows.
-  const mine = useMemo(() => local(now, kinds), [now, kind]), inside = (f: Found) => !!here && (f.at === here || f.at.startsWith(here + '/')), seen = new Set(mine.map(f => f.at)), far = now && q ? (value ?? []).filter(f => !seen.has(f.at)) : []
+  const mine = useMemo(() => local(now, kinds), [now, kind]), inside = (f: Found) => !!here && (f.at === here || f.at.startsWith(here + '/')), seen = new Set(mine.map(f => f.at)), far = now && q ? (value ?? []).filter(f => !seen.has(f.at) && !!seen.add(f.at)) : []
   const near = [...mine.filter(inside), ...far.filter(inside)], rest = [...mine.filter(f => !inside(f)), ...far.filter(f => !inside(f))], all = [...near, ...rest], at = moved ?? (mine.length && !now.endsWith('?') ? 1 : 0)
   const question = () => { if (!text.trim()) return; setBusy(true); setAnswer(undefined); ask(text).then(setAnswer, e => nexus.say(e.message)).finally(() => setBusy(false)) }
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close() } }; addEventListener('keydown', k, true); return () => removeEventListener('keydown', k, true) }, [])

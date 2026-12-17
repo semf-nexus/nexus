@@ -31,13 +31,13 @@ const STYLED = ['color', 'size', 'fill', 'dash'] as const, CORNERS = ['nw', 'n',
 type Mode = { kind: 'pan', last: Point, id?: string, control?: boolean } | { kind: 'move', id: string, again: boolean, from: Point, boxes: Map<string, View>, moved: boolean, others: Box[], all: Box } | { kind: 'size', corner: string, box: Box, boxes: Map<string, View> } | { kind: 'rope', from: Point, was: Set<string> } | { kind: 'draw', points: number[] } | { kind: 'make', tool: Tool, from: Point } | { kind: 'end', id: string, which: 'from' | 'to' } | { kind: 'erase' }
 
 /** A Space, once there is one to see: it may come into sight while looking, when someone shares it. */
-export function Board({ at, open }: { at: string, open?: string }) {
+export function Board({ at, open, row }: { at: string, open?: string, row?: string }) {
   const who = isBio(at) ? at.split('/')[0] : ''
   useRay<Project>(at, 3); useRay(who, 1); useVersion('~home'); const there = useLoaded(at), known = useLoaded(who), loaded = there && (!who || known), me = useMe()
-  if (at === '' || titleOf(nexus.graph, at) || nexus.graph.has(at + '/kind')) return <Inside at={at} open={open} />
+  if (at === '' || titleOf(nexus.graph, at) || nexus.graph.has(at + '/kind')) return <Inside at={at} open={open} row={row} />
   return <><Top crumbs={at ? <Go to={'/' + at.split('/')[0]}>{at.split('/')[0]}</Go> : undefined} /><div className="board"><div className="grid dots" />{loaded && <div className="nowhere"><h1>Nothing you can see</h1><p className="dim">{me ? 'It isn\'t there, or isn\'t shared with you.' : 'It isn\'t there, or is only for some. Logging in may help.'}</p><Go to="/" className="btn">See everything</Go></div>}</div></>
 }
-function Inside({ at, open }: { at: string, open?: string }) {
+function Inside({ at, open, row }: { at: string, open?: string, row?: string }) {
   const project = isProject(at), person = isPlayer(at), vault = isVault(at), bio = isBio(at), name = titleOf(nexus.graph, at)
   const it = useRay<Project>(at, 3), talk = useRay(project ? at + '/comments' : '', 4), loaded = useLoaded(at) || at === '', me = useMe(); useVersion('~people'); useVersion('~home'); useVersion('~layout')
   const may = at !== '' && nexus.may(own(at)), mayTalk = project && (may || nexus.may(at + '/comments', '&=')), box = useRef<HTMLDivElement>(null)
@@ -103,13 +103,31 @@ function Inside({ at, open }: { at: string, open?: string }) {
   useEffect(() => {
     travel.to = path => {
       const r = route(path); if (!r) return false
-      if (r.board === at) { step(path); if (r.open === 'reading' && person && at === me && !find('reading')) { setInsert('shelf'); return true } if (!r.open || r.open === opened.current) fly((r.open && spot(r.open)) || landing()); return true }
+      if (r.board === at) { step(path); if (r.open === 'reading' && person && at === me && !find('reading')) { setInsert('shelf'); return true } if (!r.open || r.open === opened.current) fly((r.open && spot(r.open)) || landing()); if (r.row) seek(r.row); return true }
       const v = all.find(v => v.kind === 'space' && v.of && (v.of === r.board || r.board.startsWith(v.of + '/')))
       if (v) { enter(v, true, path, r.board); return true }
       return r.board === above && leave(true, path)
     }
     travel.see = b => fly(look(b, 1.15)); travel.read = () => setInsert('shelf'); travel.near = e => { const r = e.getBoundingClientRect(), o = box.current!.getBoundingClientRect(), k = cam.current; fly(look({ x: k.x + (r.x - o.x) / k.z, y: k.y + (r.y - o.y) / k.z, w: r.width / k.z, h: r.height / k.z }, 40)) }; return () => { travel.to = undefined; travel.see = undefined; travel.near = undefined }
   })
+
+  /** One thing on a shelf: gone to as soon as it is there, and lit up for a moment. */
+  const seeking = useRef(0)
+  function seek(row: string) {
+    const n = ++seeking.current, until = Date.now() + 10_000; let was = '', there = 0
+    looking.current = false
+    const step = () => {
+      const e = box.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(row)}"]`); if (n !== seeking.current || !box.current || looking.current || Date.now() > until) return
+      if (e) {
+        const r = e.getBoundingClientRect(), o = box.current.getBoundingClientRect(), k = cam.current, b = { x: k.x + (r.x - o.x) / k.z, y: k.y + (r.y - o.y) / k.z, w: r.width / k.z, h: r.height / k.z }, now = `${Math.round(b.x / 4)} ${Math.round(b.y / 4)}`
+        // What is above it can still be coming in, and moves it.
+        if (now === was) { if (there++ > 12) return; if (there === 1) { const { w, h } = latest.current.size, z = Math.min(1.25, (w - 32) / b.w); fly({ z, x: b.x + b.w / 2 - w / 2 / z, y: b.y + b.h / 2 - h * 0.42 / z }); e.classList.remove('sought'); void e.offsetWidth; e.classList.add('sought') } } else { was = now; there = 0 }
+      }
+      setTimeout(step, 120)
+    }
+    step()
+  }
+  useEffect(() => { if (row && loaded) seek(row) }, [row, loaded]); useEffect(() => () => { seeking.current++ }, [])
 
   // ---- Through the boundary ----
   function enter(v: View, smoothly = false, path = '/' + v.of, into: string | undefined = v.of) {
@@ -392,7 +410,7 @@ function Inside({ at, open }: { at: string, open?: string }) {
     {may && !pane && !editing && !panelled && (styled.length > 0 || ['draw', 'line', 'arrow', 'rectangle', 'ellipse', 'diamond', 'text', 'sticky'].includes(tool)) && m?.kind !== 'move' && <Style now={k => styled.length ? styled.every(v => (v as any)[k] === (styled[0] as any)[k]) ? (styled[0] as any)[k] : '' : style[k]} set={restyle} />}
     <Little all={all} find={find} c={c} size={size} edge={edge} to={p => set({ ...c, x: p.x - size.w / 2 / c.z, y: p.y - size.h / 2 / c.z })}><button className="btn" title="See all of it (Shift 1)" onClick={() => fly(at ? whole(edge) : landing())}>{Math.round(c.z * (at ? 100 : 1000))}%</button>{above !== undefined && <button className="btn" title="Out of this Space (Esc)" onClick={() => leave(true)}>Out</button>}</Little>
     {menu && <div className="pop" style={{ position: 'fixed', left: menu.x, top: menu.y }} onClick={() => setMenu(undefined)}>{some.length ? <>
-      {some.length === 1 && some[0].of && <button onClick={() => { if (!visit(some[0], true)) go(some[0].kind === 'reading' ? `/${some[0].of!.split('/')[0]}/reading` : '/' + some[0].of) }}>Open</button>}{some.length === 1 && some[0].kind === 'space' && some[0].of && nexus.may(some[0].of) && !isBio(some[0].of) && <button onClick={() => setName(some[0].of)}>Rename</button>}
+      {some.length === 1 && some[0].of && <button onClick={() => { if (!visit(some[0], true)) go('/' + some[0].of) }}>Open</button>}{some.length === 1 && some[0].kind === 'space' && some[0].of && nexus.may(some[0].of) && !isBio(some[0].of) && <button onClick={() => setName(some[0].of)}>Rename</button>}
       {may && <><button onClick={act.double}>Duplicate<kbd>Ctrl D</kbd></button><button onClick={() => order(at, picked, true)}>To the front<kbd>]</kbd></button><button onClick={() => order(at, picked, false)}>To the back<kbd>[</kbd></button>{some.length > 1 && <button onClick={act.group}>{some.every(v => v.group && v.group === some[0].group) ? 'Ungroup' : 'Group'}<kbd>Ctrl G</kbd></button>}<button onClick={act.lock}>{some[0].locked ? 'Unlock' : 'Lock'}</button>
         {some.length > 1 && <div className="seg" style={{ padding: '4px 6px' }}>{[['left', '⇤'], ['centre', '↔'], ['right', '⇥'], ['top', '⤒'], ['middle', '↕'], ['bottom', '⤓'], ['across', '⋯'], ['down', '⋮'], ['grid', '▦']].map(([h, s]) => <button key={h} title={`Align: ${h}`} style={{ padding: '3px 0', textAlign: 'center' }} onClick={() => align(at, some, h)}>{s}</button>)}</div>}
         {some.length === 1 && some[0].kind === 'question' && <><button onClick={() => answered(some[0].id)}>Ask again</button><button onClick={() => change(at, [[some[0].id, { standing: !some[0].standing }]])}>{some[0].standing ? 'Stop keeping it up to date' : 'Keep its answer up to date'}</button></>}</>}
