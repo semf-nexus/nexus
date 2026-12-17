@@ -6,13 +6,18 @@ import type { Graph } from '../../ray/Graph.ts'
 import { NAME, type MapLink, type Programs } from '../../nexus/Nexus.ts'
 import { nexus } from '../client.ts'
 import { made } from './projects.tsx'
+import { boundary, views } from './geometry.ts'
 import type { Box, Camera, View } from './geometry.ts'
 
-export const isPlayer = (at: string) => /^@[^/]+$/.test(at), isVault = (at: string) => /^@[^/]+\/notes\/[^/]+$/.test(at), isProject = (at: string) => /\/projects\/[^/]+$/.test(at)
+export const isPlayer = (at: string) => /^@[^/]+$/.test(at), isVault = (at: string) => /^@[^/]+\/notes\/[^/]+$/.test(at), isProject = (at: string) => /\/projects\/[^/]+$/.test(at) || isBio(at)
+/** What someone says about themselves is a Space like any project. Who they are is always in it. */
+export const isBio = (at: string) => /^@[^/]+\/about$/.test(at)
+/** Parts of someone that can be put anywhere, as many as one likes. */
+export const PIECES = ['words', 'sites', 'similar', 'projects', 'reading']
 /** Where who may see what one puts there oneself is said. */
 export const own = (at: string) => isPlayer(at) ? at + '/items' : at
-export const above = (at: string): string | undefined => at === '' ? undefined : isPlayer(at) ? '' : isVault(at) ? at.split('/')[0] : at.split('/').slice(0, -2).join('/')
-export const titleOf = (g: Graph, at: string) => at === '' ? NAME : String(g.at(at + '/title').one?.value ?? g.at(at + '/name').one?.value ?? '')
+export const above = (at: string): string | undefined => at === '' ? undefined : isPlayer(at) ? '' : isVault(at) || isBio(at) ? at.split('/')[0] : at.split('/').slice(0, -2).join('/')
+export const titleOf = (g: Graph, at: string) => at === '' ? NAME : isBio(at) ? g.has(at.split('/')[0] + '/name') ? 'About' : '' : String(g.at(at + '/title').one?.value ?? g.at(at + '/name').one?.value ?? '')
 
 /** An address, as a Space and what to look at in it. */
 export function route(path: string): { board: string, open?: string } | undefined {
@@ -22,6 +27,7 @@ export function route(path: string): { board: string, open?: string } | undefine
   if (first === 'settings') return { board: nexus.me ?? '' }
   if (first === '@semf') return { board: '', open: 'discord' }
   if (!first.startsWith('@')) return undefined
+  if (kind === 'about') return { board: `${first}/about`, open: url.searchParams.get('at') ?? undefined }
   if (kind === 'projects' && p.length >= 3) return { board: p.slice(0, p.length - (p.length % 2 ? 0 : 1)).join('/'), open: url.searchParams.get('at') ?? undefined }
   if (kind === 'notes' && p[2]) return { board: p.slice(0, 3).join('/'), open: p[3] === 'pages' ? p[4] : url.searchParams.get('at') ?? undefined }
   return { board: first, open: ['notes', 'import', 'settings'].includes(kind) ? undefined : kind ?? url.searchParams.get('at') ?? undefined }
@@ -38,7 +44,7 @@ export function measured(at: string, h: number) { if (h > 0 && Math.abs((heights
 function same(key: string, v: View): View { const had = kept.get(key); if (had && (Object.keys(v) as (keyof View)[]).every(k => had[k] === v[k])) return had; kept.set(key, v); return v }
 const NONE: number[] = [], END = { x: 0, y: 0 }
 const item = (board: string, id: string, f: Partial<View> & Box): View => same(`${board}|${id}`, { id, at: `${board}/items/${id}`, kind: 'panel', z: 1, text: '', versions: 0, color: 'white', fill: 'none', size: 'm', dash: 'solid', locked: false, group: '', points: NONE, from: END, to: END, url: '', standing: false, made: false, ...f })
-const TALL: Record<string, number> = { about: 420, reading: 260, info: 260, everyone: 440, discord: 440, page: 900, bring: 150, logo: 3300 }
+const TALL: Record<string, number> = { face: 130, words: 90, sites: 90, similar: 160, projects: 160, reading: 260, info: 260, everyone: 440, discord: 440, page: 900, bring: 150, logo: 3300 }
 /** As it is drawn: as tall as what is in it, and a note that is being read unfolded where it is. */
 export function dress(v: View): View {
   if (v.kind === 'note' && v.of && unfolded.at === v.at) return same('~' + v.at, { ...v, kind: 'panel', text: 'page', w: Math.max(v.w, 700), h: heights.get(v.at + '~') ?? TALL.page, z: 1e6, locked: false })
@@ -49,22 +55,32 @@ export function dress(v: View): View {
 // ---- What has a place of its own accord ----
 const known = new Map<string, { version: string, out: View[] }>()
 export function derived(g: Graph, at: string): View[] {
-  if (at !== '' && !isPlayer(at) && !isVault(at)) return []
+  if (at !== '' && !isPlayer(at) && !isVault(at) && !isBio(at)) return []
   const version = [at ? g.version(at) : home.version, layout, nexus.me].join(), had = known.get(at); if (had?.version === version) return had.out
-  const out = at === '' ? home.views : isPlayer(at) ? player(g, at) : vault(g, at); known.set(at, { version, out }); return out
+  const out = at === '' ? home.views : isPlayer(at) ? player(g, at) : isBio(at) ? bio(g, at) : vault(g, at); known.set(at, { version, out }); return out
+}
+/** How tall it is from outside: as all that is in it, at that width. */
+export function tallOf(g: Graph, at: string, w: number) { const b = boundary(views(g, at)); return Math.round(Math.min(900, Math.max(150, b.h * w / b.w + 38))) }
+function bio(g: Graph, at: string): View[] {
+  const who = at.split('/')[0], mine = nexus.me === who, out: View[] = []; if (!g.has(who + '/name')) return out
+  let y = 0
+  const add = (text: string) => { const v = item(at, text, { text, of: who, x: 0, y, w: 400, h: 0 }); out.push(v); y += (heights.get(v.at) ?? TALL[text]) + 16 }
+  add('face'); if (mine || g.has(at)) add('words'); if (mine || g.has(who + '/sites')) add('sites')
+  if (['projects', 'reading', 'notes'].some(x => g.children(`${who}/${x}`).some(y => y !== '.who'))) add('similar')
+  return out
 }
 const CARD = { w: 440, h: 310 }, STEP = { x: 480, y: 350 }
 function player(g: Graph, at: string): View[] {
   if (!g.has(at + '/name')) return []
-  const mine = nexus.me === at, out = [item(at, 'about', { x: 0, y: 0, w: 360, h: 0, text: 'about' })], tall = (id: string) => heights.get(`${at}/items/${id}`) ?? TALL[id]
+  const mine = nexus.me === at, bio = at + '/about', high = tallOf(g, bio, 420), out = [item(at, 'about', { kind: 'space', of: bio, x: 0, y: 0, w: 420, h: high })]
   // In the order they began, and as wide whatever their number: one that is kept, renamed or added moves none of the others.
   const projects = g.children(at + '/projects').map(x => `${at}/projects/${x}`).filter(x => g.has(x + '/title')).sort((a, b) => made(g, a) - made(g, b) || (a < b ? -1 : 1)), n = projects.length, across = Math.min(4, n)
-  const spot = (i: number) => ({ x: 400 + i % across * STEP.x, y: Math.floor(i / across) * STEP.y, ...CARD })
+  const spot = (i: number) => ({ x: 460 + i % across * STEP.x, y: Math.floor(i / across) * STEP.y, ...CARD })
   projects.forEach((p, i) => out.push(item(at, 'p-' + p.split('/').pop(), { kind: 'space', of: p, ...spot(i) })))
   const imports = g.children(at + '/notes').map(x => `${at}/notes/${x}`).filter(x => g.has(x + '/kind')), reads = g.children(at + '/reading').some(x => g.has(`${at}/reading/${x}/title`))
   // With nothing here yet but who one is: where to begin.
-  if (mine && !n && !imports.length && !reads && !g.children(at + '/items').some(x => x !== 'about' && g.has(`${at}/items/${x}/kind`))) return [...out, item(at, 'bring', { text: 'bring', x: 0, y: tall('about') + 24, w: 360, h: 150, locked: true })]
-  if (mine || reads) out.push(item(at, 'reading', { text: 'reading', x: 400 + across * STEP.x, y: 0, w: 500, h: 0 }))
+  if (mine && !n && !imports.length && !reads && !g.children(at + '/items').some(x => x !== 'about' && g.has(`${at}/items/${x}/kind`))) return [...out, item(at, 'bring', { text: 'bring', x: 0, y: high + 24, w: 420, h: 150, locked: true })]
+  if (mine || reads) out.push(item(at, 'reading', { text: 'reading', x: 460 + across * STEP.x, y: 0, w: 500, h: 0 }))
   // What was imported lies to the left.
   imports.forEach((x, i) => out.push(item(at, 'n-' + x.split('/').pop(), { kind: 'space', of: x, x: -620, y: i * 390, w: 520, h: 350 })))
   return out

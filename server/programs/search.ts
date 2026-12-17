@@ -80,14 +80,14 @@ when('@{p}/about', ({ p }) => { const at = `@${p}/about`; again(at, () => index(
 // Projects hold projects, at any depth.
 store.follow((c: Commit) => {
   if (c.drop) return gone(c.at)
-  const item = /^(@[^/]+(?:\/(?:projects|notes)\/.+)?)\/(items|comments)\/([^/]+)\/(?:text|answer|preview|replies\/.*)$/.exec(c.at)
+  const item = /^(@[^/]+(?:\/(?:projects|notes)\/.+|\/about)?)\/(items|comments)\/([^/]+)\/(?:text|answer|preview|replies\/.*)$/.exec(c.at)
   if (item) {
     const at = `${item[1]}/${item[2]}/${item[3]}`
     return again(at, () => {
       const preview = graph.at(at + '/preview').one?.value as any, answer = graph.at(at + '/answer').one?.value as any
       const first = value(at + '/text').join('\n\n')
-      if (graph.at(at + '/kind').one?.value === 'panel') return
-      index(at, item[2] === 'items' ? 'item' : 'comment', value(item[1] + '/title')[0] ?? value(item[1] + '/name')[0] ?? '', [first, preview?.title, preview?.about, answer?.text, ...item[2] === 'comments' ? graph.children(at + '/replies').flatMap(r => value(`${at}/replies/${r}/text`)) : []].filter(Boolean).join('\n\n'))
+      if (['panel', 'gone'].includes(graph.at(at + '/kind').one?.value as string)) return
+      index(at, item[2] === 'items' ? 'item' : 'comment', value(item[1] + '/title')[0] ?? value(item[1].replace(/\/about$/, '') + '/name')[0] ?? '', [first, preview?.title, preview?.about, answer?.text, ...item[2] === 'comments' ? graph.children(at + '/replies').flatMap(r => value(`${at}/replies/${r}/text`)) : []].filter(Boolean).join('\n\n'))
     })
   }
   const own = /^(@[^/]+(?:\/projects\/[^/]+)+)\/(title|about|tags)$/.exec(c.at)
@@ -163,7 +163,7 @@ can({
       const here = x.replace(/\/(of|links|reading)$/, '')
       if (!allows(graph, caller, x) || !graph.at(x).some(e => (e.value as any)?.['@'] === at)) continue
       const board = /^(.*)\/items\/[^/]+$/.exec(here)?.[1], place = board ?? here
-      if (!out.some(o => o.at === place)) out.push({ at: place, title: value(place + '/title')[0] ?? value(place + '/name')[0] ?? name(place), kind: board ? 'project' : 'note' })
+      if (!out.some(o => o.at === place)) out.push({ at: place, title: value(place + '/title')[0] ?? value(place.replace(/\/about$/, '') + '/name')[0] ?? name(place), kind: board ? 'project' : 'note' })
     }
     return out
   },

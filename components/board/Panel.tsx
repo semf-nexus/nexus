@@ -8,14 +8,14 @@ import { Avatar, Edit, Go, Icon, picture } from '../ui.tsx'
 import { Markdown } from '../Markdown.tsx'
 import { Shelf, Everyone } from '../Reading.tsx'
 import { ChannelPage, ImportInfo, NotePage } from '../Notes.tsx'
-import { Follow } from './projects.tsx'
-import { measured } from './spaces.ts'
+import { Follow, made } from './projects.tsx'
+import { isBio, measured } from './spaces.ts'
 import type { View } from './geometry.ts'
 
-export const PANELS: Record<string, [string, string]> = { about: ['group', 'About'], reading: ['reading', 'Reading'], everyone: ['reading', 'What everyone reads'], discord: ['chat', 'Discord'], info: ['note', 'Import'], page: ['note', 'Note'], bring: ['import', 'Import'] }
+export const PANELS: Record<string, [string, string]> = { face: ['group', 'Picture and name'], words: ['text', 'What you say about yourself'], sites: ['globe', 'Your sites'], similar: ['group', 'Who thinks about similar things'], projects: ['space', 'Your projects'], reading: ['reading', 'Reading'], everyone: ['reading', 'What everyone reads'], discord: ['chat', 'Discord'], info: ['note', 'Import'], page: ['note', 'Note'], bring: ['import', 'Import'] }
 
 export function Panel({ v, px, board }: { v: View, px: number, board: string }) {
-  const box = useRef<HTMLDivElement>(null), near = px > 150, name = v.text
+  const box = useRef<HTMLDivElement>(null), near = px > (isBio(board) ? 40 : 150), name = v.text
   useLayoutEffect(() => { const e = box.current; if (!e || name === 'bring' || name === 'logo') return; const f = () => measured(name === 'page' ? v.at + '~' : v.at, e.offsetHeight); f(); const o = new ResizeObserver(f); o.observe(e); return () => o.disconnect() }, [near, v.at, name])
   if (name === 'logo') return <div className="centre"><img src="/logo/semf.white.svg" alt="Society for Multidisciplinary and Fundamental Research" draggable={false} /><h1>{NAME}</h1></div>
   if (name === 'bring') return <div className="bring"><button className="btn main" onClick={() => go(`/${board}/import`)}><Icon name="import" />Import</button><span>From Obsidian, Notion, GitHub, a website or files</span></div>
@@ -25,9 +25,14 @@ export function Panel({ v, px, board }: { v: View, px: number, board: string }) 
   return <div ref={box} className={'panel ' + name}>{inside(name, board, v)}</div>
 }
 function inside(name: string, board: string, v: View): ReactNode {
+  const who = (v.of ?? board).split('/')[0]
   switch (name) {
-    case 'about': return <About at={board} />
-    case 'reading': return <><h1>Reading</h1><Shelf at={board} /></>
+    case 'face': return <Face at={who} />
+    case 'words': return <Words at={who} />
+    case 'sites': return <Sites at={who} />
+    case 'similar': return <Similar at={who} />
+    case 'projects': return <Projects at={who} />
+    case 'reading': return <><h1>Reading</h1><Shelf at={who} /></>
     case 'everyone': return <Everyone />
     case 'discord': return <Channels />
     case 'info': return <ImportInfo at={board} />
@@ -50,16 +55,30 @@ async function square(f: File): Promise<Blob> {
   c.getContext('2d')!.drawImage(image, (image.width - s) / 2, (image.height - s) / 2, s, s, 0, 0, c.width, c.height)
   return new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('That picture could not be read')), 'image/png'))
 }
-function About({ at }: { at: string }) {
-  const it = useRay<Player>(at, 1), own = useMe() === at, name = String(it.name.one ?? ''), loaded = useLoaded(at), { value: related } = useRun(at, 'related', {})
-  const put = (field: 'name' | 'about' | 'sites') => (x: string) => x ? it[field].set(x) : it[field].remove()
+const field = (it: any, f: string) => (x: string) => x ? it[f].set(x) : it[f].remove()
+/** Who someone is: always in what is said about them. */
+function Face({ at }: { at: string }) {
+  const it = useRay<Player>(at, 1), own = useMe() === at, name = String(it.name.one ?? ''), loaded = useLoaded(at)
   return <><div className="face"><Picture at={at} src={picture(it.avatar.one, at + '/avatar')} name={name || at} own={own} />
-      <div className="grow"><Edit value={name} set={put('name')} may={own}><h1>{loaded || name ? name : ''}</h1></Edit><div className="dim">{at}</div></div></div>
-    <div style={{ margin: '4px 0 12px' }}><Follow at={at} /></div>
-    <Edit value={it.about.one ?? ''} set={put('about')} may={own} many placeholder="Say something about yourself"><Markdown text={it.about.one ?? ''} /></Edit>
-    <div style={{ marginTop: 12 }}><Edit value={it.sites.one ?? ''} set={put('sites')} may={own} many placeholder="Your sites, one per line">{(it.sites.one ?? '').split('\n').filter(x => safe(x)).map(x => <div key={x} className="cut small"><a className="link" href={safe(x)} target="_blank" rel="noopener noreferrer me">{x.replace(/^https?:\/\/(www\.)?/, '')}</a></div>)}</Edit></div>
-    {!!related?.length && <><h2>Thinks about similar things</h2>{related.slice(0, 5).map(p => <Go key={p.at} to={'/' + p.at} className="flex" style={{ padding: '5px 0' }}><Avatar src={p.avatar} name={p.name} size={26} /><span className="grow cut">{p.name}{p.shared.length > 0 && <span className="dimmer small"> · also read {p.shared[0]}{p.shared.length > 1 ? ` +${p.shared.length - 1}` : ''}</span>}</span></Go>)}</>}</>
+    <div className="grow"><Edit value={name} set={field(it, 'name')} may={own}><h1>{loaded || name ? name : ''}</h1></Edit><div className="dim">{at}</div></div></div><Follow at={at} /></>
 }
+function Words({ at }: { at: string }) {
+  const it = useRay<Player>(at, 1), own = useMe() === at, text = it.about.one ?? ''
+  return <Edit value={text} set={field(it, 'about')} may={own} many placeholder={own ? 'Say something about yourself' : ''}>{text ? <Markdown text={text} /> : !own && <Nothing />}</Edit>
+}
+function Sites({ at }: { at: string }) {
+  const it = useRay<Player>(at, 1), own = useMe() === at, all = (it.sites.one ?? '').split('\n').filter(x => safe(x))
+  return <Edit value={it.sites.one ?? ''} set={field(it, 'sites')} may={own} many placeholder={own ? 'Your sites, one per line' : ''}>{all.length ? all.map(x => <div key={x} className="cut"><a className="link" href={safe(x)} target="_blank" rel="noopener noreferrer me">{x.replace(/^https?:\/\/(www\.)?/, '')}</a></div>) : !own && <Nothing />}</Edit>
+}
+function Similar({ at }: { at: string }) {
+  const { value } = useRun(at, 'related', {})
+  return <><h2>Thinks about similar things</h2>{value && !value.length && <p className="small dimmer">Nobody yet. It follows from what is written and read.</p>}{value?.slice(0, 5).map(p => <Go key={p.at} to={'/' + p.at} className="flex" style={{ padding: '5px 0' }}><Avatar src={p.avatar} name={p.name} size={26} /><span className="grow cut">{p.name}{p.shared.length > 0 && <span className="dimmer small"> · also read {p.shared[0]}{p.shared.length > 1 ? ` +${p.shared.length - 1}` : ''}</span>}</span></Go>)}</>
+}
+function Projects({ at }: { at: string }) {
+  const it = useRay(at + '/projects', 2), all = it.each.where((p: any) => p.title.one && p.draft.one !== true).by((p: any) => made(nexus.graph, p.$.at))
+  return <><h2>Projects</h2>{all.none && <Nothing />}{all.map((p: any) => <Go key={p.$.id} to={'/' + p.$.at} className="flex" style={{ padding: '5px 0' }}><span className="link" style={{ width: 18, flex: 'none', display: 'grid' }}><Icon name="space" /></span><span className="grow cut">{p.title.one}</span></Go>).values}</>
+}
+const Nothing = () => <span className="small dimmer">Nothing you can see.</span>
 function Channels() {
   const path = usePath(), at = /^\/(@semf\/discord\/[^/?]+)(?:\/messages\/([^/?]+))?/.exec(decodeURIComponent(path)), { value } = useRun('@public', 'channels', {})
   const from = new URL(path || '/', 'http://x').searchParams.get('from') ?? at?.[2]

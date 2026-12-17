@@ -3,9 +3,9 @@
 import { commits, ref } from '../../ray/Ray.ts'
 import type { Commit, Value } from '../../ray/Graph.ts'
 import { nexus, upload, uuid } from '../client.ts'
-import { around, bounds, COLORS, ends, isLine, smooth, STROKE, TEXT, views, type Box, type Point, type View } from './geometry.ts'
+import { around, bounds, COLORS, ends, isLine, smooth, STROKE, TEXT, touch, views, type Box, type Point, type View } from './geometry.ts'
 
-import { derived, isPlayer, isProject, own } from './spaces.ts'
+import { derived, isBio, isPlayer, isProject, own } from './spaces.ts'
 
 export type Fields = Record<string, Value | undefined>
 /** What one puts on one's own place is seen by whoever sees one, unless it says otherwise. */
@@ -24,18 +24,28 @@ export const top = (board: string) => views(g(), board).reduce((m, v) => Math.ma
 export function make(board: string, fields: Fields, more: Commit[] = []) { const id = uuid().slice(0, 12); nexus.commit(...ready(board), ...more, ...commits(g(), `${board}/items/${id}`, { z: top(board), ...fields })); return id }
 export const change = (board: string, all: Iterable<[string, Fields]>) => nexus.commit(...ready(board), ...[...all].flatMap(([id, f]) => commits(g(), `${board}/items/${id}`, { ...base(board, id), ...f })))
 export function remove(board: string, ids: Iterable<string>) {
-  const all = views(g(), board).filter(v => new Set(ids).has(v.id)), list = all.filter(v => g().has(v.at + '/kind')).map(v => g().drop(v.at))
-  if (isProject(board)) return nexus.commit(...list)
+  // Who someone is, and that there is something about them, stays.
+  const fixed = (v: View) => v.kind === 'panel' && (v.text === 'face' || !v.of && v.text !== 'reading') || v.kind === 'space' && !!v.of && isBio(v.of) && isPlayer(board)
+  const some = views(g(), board).filter(v => new Set(ids).has(v.id)), all = some.filter(v => !fixed(v)), there = new Set(derived(g(), board).map(v => v.id))
+  if (some.length && !all.length) return nexus.say('This is always here. It can be moved')
   // Here a project or a note isn't only shown: this is where it is.
-  const things = all.filter(v => v.of?.startsWith(board + '/')), title = (v: View) => String(g().at(v.of + '/title').one?.value ?? 'this')
+  const things = isProject(board) ? [] : all.filter(v => v.kind !== 'panel' && v.of?.startsWith(board + '/')), title = (v: View) => String(g().at(v.of + '/title').one?.value ?? 'this')
   if (things.length && !confirm(things.length === 1 ? `Remove “${title(things[0])}” and everything in it?` : `Remove ${things.length} things and everything in them?`)) return
-  if (!things.length && !list.length && all.length) return nexus.say('This is always here. It can be moved')
-  nexus.commit(...list, ...things.map(v => g().drop(v.of!)))
+  nexus.commit(...ready(board), ...all.filter(v => !things.includes(v)).flatMap(v => there.has(v.id) ? [g().set(v.at + '/kind', 'gone')] : [g().drop(v.at)]), ...things.filter(v => g().has(v.at + '/kind')).map(v => g().drop(v.at)), ...things.map(v => g().drop(v.of!)))
+}
+/** A part of oneself, put here. What was taken away comes back where it was. */
+export function piece(board: string, text: string, p: Point): string {
+  const at = `${board}/items/${text}`
+  if (g().at(at + '/kind').one?.value === 'gone') { nexus.commit(...g().has(at + '/x') ? [g().set(at + '/kind', 'panel')] : [g().drop(at)]); return text }
+  const w = text === 'reading' ? 500 : 400, h = 200, all = views(g(), board).filter(v => !isLine(v)), b = around(all), here = { x: p.x - w / 2, y: p.y - h / 2, w, h }
+  // Over nothing: below everything, when there is something where one looks.
+  const free = b && all.some(v => touch(v, here)) ? { x: b.x, y: b.y + b.h + 16 } : here
+  return make(board, { kind: 'panel', text, of: ref(nexus.me!), x: free.x, y: free.y, w, h })
 }
 
 /** Items as they are, to put elsewhere: here, on another board, or in another window. */
 export function copy(board: string, ids: Iterable<string>) {
-  return [...ids].filter(id => views(g(), board).find(v => v.id === id)?.kind !== 'panel').map(id => { const at = `${board}/items/${id}`, f: Fields = { id, ...base(board, id) }; for (const k of g().children(at)) if (k !== '.who') { const x = g().at(`${at}/${k}`).one; if (x) f[k] = x.value } return f })
+  return [...ids].filter(id => { const v = views(g(), board).find(v => v.id === id); return v?.kind !== 'panel' || v.of && v.text !== 'face' }).map(id => { const at = `${board}/items/${id}`, f: Fields = { id, ...base(board, id) }; for (const k of g().children(at)) if (k !== '.who') { const x = g().at(`${at}/${k}`).one; if (x) f[k] = x.value } return f })
 }
 export function paste(board: string, items: Fields[], to?: Point | null): string[] {
   const ids = new Map(items.map(x => [String(x.id), uuid().slice(0, 12)])), groups = new Map<string, string>(), boxes = items.filter(x => x.kind !== 'line' && x.kind !== 'arrow').map(x => ({ x: Number(x.x) || 0, y: Number(x.y) || 0, w: Number(x.w) || 1, h: Number(x.h) || 1 })), b = around(boxes.length ? boxes : items.map(x => ({ x: (x.from as any)?.x ?? 0, y: (x.from as any)?.y ?? 0, w: 1, h: 1 })))

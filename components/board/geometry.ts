@@ -1,6 +1,6 @@
 import type { Graph } from '../../ray/Graph.ts'
 import { isRef, type Ref } from '../../ray/Ray.ts'
-import { derived, dress } from './spaces.ts'
+import { derived, dress, isBio, isPlayer, tallOf } from './spaces.ts'
 import { KINDS, type Answer, type End, type File, type Kind, type Preview } from '../../nexus/Nexus.ts'
 
 export type Box = { x: number, y: number, w: number, h: number }
@@ -32,10 +32,14 @@ export function view(graph: Graph, at: string): View {
 export function views(graph: Graph, board: string): View[] {
   let put = board ? graph.children(board + '/items').filter(id => graph.has(`${board}/items/${id}/kind`)).map(id => view(graph, `${board}/items/${id}`)) : []
   const own = derived(graph, board); if (!own.length) return put.map(dress)
+  // Taken away, what has a place of its own accord is written as that.
+  const gone = new Set(put.filter(v => v.kind === 'gone').map(v => v.id)); put = put.filter(v => v.kind !== 'gone')
+  // Wherever it was moved to, it is as tall as what is in it.
+  put = put.map(v => { const of = board + '/about'; return v.id !== 'about' || !isPlayer(board) ? v : { ...v, kind: 'space', of, text: '', w: Math.max(300, v.w), h: tallOf(graph, of, Math.max(300, v.w)) } })
   // On a person's own place, what one can't see isn't shown as missing.
-  put = put.filter(v => !(v.kind === 'panel' && ['import', 'settings', 'new'].includes(v.text)) && (v.kind !== 'space' || !v.of?.startsWith(board + '/') || graph.has(v.of + '/title') || graph.has(v.of + '/kind')))
+  put = put.filter(v => !(v.kind === 'panel' && ['import', 'settings', 'new'].includes(v.text)) && (v.kind !== 'space' || !v.of?.startsWith(board + '/') || graph.has(v.of + '/title') || graph.has(v.of + '/kind') || isBio(v.of)))
   const ids = new Set(put.map(v => v.id)), shown = new Set(put.map(v => v.kind === 'space' ? v.of : undefined))
-  return [...put, ...own.filter(v => !ids.has(v.id) && !(v.kind === 'space' && shown.has(v.of)))].map(dress)
+  return [...put, ...own.filter(v => !ids.has(v.id) && !gone.has(v.id) && !(v.kind === 'space' && shown.has(v.of)))].map(dress)
 }
 export const isLine = (v: View) => v.kind === 'line' || v.kind === 'arrow'
 export const centre = (b: Box): Point => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 })
@@ -58,7 +62,7 @@ export const bounds = (v: View, find: (id: string) => View | undefined): Box => 
 export function around(all: Box[]): Box | undefined { if (!all.length) return; const x = Math.min(...all.map(b => b.x)), y = Math.min(...all.map(b => b.y)); return { x, y, w: Math.max(...all.map(b => b.x + b.w)) - x, h: Math.max(...all.map(b => b.y + b.h)) - y } }
 /** What is inside a Space, as its boundary: it grows with it, so there is always room. */
 export function boundary(all: View[]): Box {
-  const find = (id: string) => all.find(v => v.id === id), b = around(all.map(v => bounds(v, find))) ?? { x: -450, y: -300, w: 900, h: 600 }, w = Math.max(900, b.w + 160), h = Math.max(600, b.h + 160)
+  const find = (id: string) => all.find(v => v.id === id), b = around(all.map(v => bounds(v, find))) ?? { x: -450, y: -300, w: 900, h: 600 }, bio = all.some(v => v.kind === 'panel' && v.text === 'face'), w = bio ? b.w + 40 : Math.max(900, b.w + 160), h = bio ? b.h + 40 : Math.max(600, b.h + 160)
   return { x: b.x + b.w / 2 - w / 2, y: b.y + b.h / 2 - h / 2, w, h }
 }
 const NAME = 38
