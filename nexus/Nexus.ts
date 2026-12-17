@@ -26,6 +26,8 @@ export type Player = {
 /** A Space: bounded from outside, infinite inside. A project is one, and may hold others. */
 export type Project = {
   title: string, about: string, tags: string, draft: boolean
+  /** When it began, kept once its title is written again: what order projects lie in. */
+  made: number
   items: Each<Item>
   comments: Each<Comment>
   projects: Each<Project>

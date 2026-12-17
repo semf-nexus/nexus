@@ -9,7 +9,7 @@ import { Top } from './App.tsx'
 import { Access, Avatar, Dialog, Edit, Go, Icon, Menu, Tags, Who, ago, picture } from './ui.tsx'
 import { Share } from './Share.tsx'
 import { AddReading } from './Reading.tsx'
-import { Follow, keep } from './board/projects.tsx'
+import { Follow, keep, rename } from './board/projects.tsx'
 import { Drawn, Thing } from './board/Item.tsx'
 import { COLORS, STROKE, around, boundary, bounds, centre, ends, fit, isLine, smooth, thin, touch, views, within, type Box, type Camera, type Point, type View } from './board/geometry.ts'
 import { align, change, copy, drop, make, order, paste, place, put, remove, save, type Fields } from './board/actions.ts'
@@ -376,7 +376,7 @@ function History({ at }: { at: string }) {
 }
 function About({ at, may }: { at: string, may: boolean }) {
   const it = useRay(at, 1), people = useRun(at, 'followers', {}), back = useRun(at, 'backlinks', {}), related = useRun(at, 'related', {})
-  return <><Edit value={it.title.one ?? ''} set={x => x && it.title.set(x)} may={may}><b style={{ font: '24px var(--title)', color: '#fff' }}>{it.title.one}</b></Edit><div style={{ margin: '8px 0 14px' }}><Edit value={it.about.one ?? ''} set={x => x ? it.about.set(x) : it.about.remove()} may={may} many placeholder="What is it about?"><span className="dim">{it.about.one}</span></Edit></div><Tags at={at} may={may} />
+  return <><Edit value={it.title.one ?? ''} set={x => x && rename(at, x)} may={may}><b style={{ font: '24px var(--title)', color: '#fff' }}>{it.title.one}</b></Edit><div style={{ margin: '8px 0 14px' }}><Edit value={it.about.one ?? ''} set={x => x ? it.about.set(x) : it.about.remove()} may={may} many placeholder="What is it about?"><span className="dim">{it.about.one}</span></Edit></div><Tags at={at} may={may} />
     <h3 className="small dim" style={{ marginTop: 24 }}>By</h3><Who at={at.split('/')[0]} />{!!people.value?.length && <><h3 className="small dim">Followed by</h3><div className="flex wrap">{people.value.map(p => <Who key={p.at} at={p.at} />)}</div></>}{!!related.value?.length && <><h3 className="small dim">Might care about this</h3><div className="flex wrap">{related.value.map(p => <Who key={p.at} at={p.at} />)}</div></>}{!!back.value?.length && <><h3 className="small dim">Shown in</h3>{back.value.map(b => <div key={b.at}><Go className="link" to={'/' + b.at}>{b.title}</Go></div>)}</>}</>
 }
 function Insert({ close, put }: { close: () => void, put: (at: string) => void }) {
@@ -386,5 +386,5 @@ function Insert({ close, put }: { close: () => void, put: (at: string) => void }
 }
 function Name({ at, close }: { at: string, close: () => void }) {
   const it = ray(at), [text, set] = useState(it.title.one === 'Untitled' ? '' : String(it.title.one ?? ''))
-  return <Dialog title="What is it called?" close={close}><form onSubmit={e => { e.preventDefault(); if (text.trim()) it.title.set(text.trim()); close() }}><input className="field" autoFocus value={text} placeholder="Untitled" onChange={e => set(e.target.value)} /><div className="flex" style={{ marginTop: 12 }}><button className="btn main">Done</button></div></form></Dialog>
+  return <Dialog title="What is it called?" close={close}><form onSubmit={e => { e.preventDefault(); if (text.trim()) rename(at, text.trim()); close() }}><input className="field" autoFocus value={text} placeholder="Untitled" onChange={e => set(e.target.value)} /><div className="flex" style={{ marginTop: 12 }}><button className="btn main">Done</button></div></form></Dialog>
 }

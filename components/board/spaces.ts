@@ -5,6 +5,7 @@
 import type { Graph } from '../../ray/Graph.ts'
 import { NAME, type MapLink, type Programs } from '../../nexus/Nexus.ts'
 import { nexus } from '../client.ts'
+import { made } from './projects.tsx'
 import type { Box, Camera, View } from './geometry.ts'
 
 export const isPlayer = (at: string) => /^@[^/]+$/.test(at), isVault = (at: string) => /^@[^/]+\/notes\/[^/]+$/.test(at), isProject = (at: string) => /\/projects\/[^/]+$/.test(at)
@@ -56,8 +57,8 @@ const CARD = { w: 440, h: 310 }, STEP = { x: 480, y: 350 }
 function player(g: Graph, at: string): View[] {
   if (!g.has(at + '/name')) return []
   const mine = nexus.me === at, out = [item(at, 'about', { x: 0, y: 0, w: 360, h: 0, text: 'about' })], tall = (id: string) => heights.get(`${at}/items/${id}`) ?? TALL[id]
-  const when = (x: string) => g.at(x + '/title').one?.when ?? 0, draft = (x: string) => g.at(x + '/draft').one?.value === true
-  const projects = g.children(at + '/projects').map(x => `${at}/projects/${x}`).filter(x => g.has(x + '/title')).sort((a, b) => +draft(a) - +draft(b) || when(a) - when(b)), n = projects.length, across = n ? Math.min(4, Math.ceil(Math.sqrt(n * 1.1))) : 0
+  // In the order they began, and as wide whatever their number: one that is kept, renamed or added moves none of the others.
+  const projects = g.children(at + '/projects').map(x => `${at}/projects/${x}`).filter(x => g.has(x + '/title')).sort((a, b) => made(g, a) - made(g, b) || (a < b ? -1 : 1)), n = projects.length, across = Math.min(4, n)
   const spot = (i: number) => ({ x: 400 + i % across * STEP.x, y: Math.floor(i / across) * STEP.y, ...CARD })
   projects.forEach((p, i) => out.push(item(at, 'p-' + p.split('/').pop(), { kind: 'space', of: p, ...spot(i) })))
   const imports = g.children(at + '/notes').map(x => `${at}/notes/${x}`).filter(x => g.has(x + '/kind')), reads = g.children(at + '/reading').some(x => g.has(`${at}/reading/${x}/title`))
