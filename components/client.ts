@@ -101,6 +101,8 @@ class Client implements Instance {
     }, 4000)
   }
   has(at: string) { return this.loaded.has(at) }
+  /** Nothing asked for is still to come. */
+  get idle() { return !this.answers.size && [...this.watches.keys()].every(x => this.loaded.has(x)) }
 
   // ---- Writing ----
   private done: Inverse[][] = []

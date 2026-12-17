@@ -97,6 +97,8 @@ export type Programs = {
   work: (a: { text: string, kind?: string }) => { title: string, by: string, url: string, about: string, image: string, pages?: number }[]
   readers: (a: {}) => { work: string, title: string, by: string, image?: string, wikipedia?: string, readers: { who: string, name: string, status: string, at: number, of: number, thoughts: string, reading: string }[] }[]
   preview: (a: { url: string }) => Preview
+  /** An image of another site, as a data: address, for a picture of a board. */
+  image: (a: { url: string }) => string
   import: (a: { kind: string, source?: string, token?: string, boards?: boolean }) => { at: string }
   indexed: (a: { boards?: boolean }) => null
   boards: (a: {}) => { count: number }

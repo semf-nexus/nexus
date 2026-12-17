@@ -3,7 +3,7 @@
 import { commits, ref } from '../../ray/Ray.ts'
 import type { Commit, Value } from '../../ray/Graph.ts'
 import { nexus, upload, uuid } from '../client.ts'
-import { around, bounds, COLORS, ends, isLine, smooth, STROKE, TEXT, touch, views, type Box, type Point, type View } from './geometry.ts'
+import { around, bounds, isLine, touch, views, type Point, type View } from './geometry.ts'
 
 import { derived, isBio, isPlayer, isProject, own } from './spaces.ts'
 
@@ -94,37 +94,4 @@ export async function drop(board: string, files: File[], p: Point) {
     const id = make(board, { kind: 'image', x: at.x - w / 2, y: at.y - h / 2, w, h })
     try { await upload(`${board}/items/${id}/file`, file) } catch (e) { nexus.say((e as Error).message); remove(board, [id]) }
   }
-}
-const esc = (x: string) => x.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
-/** A picture of it, with nothing in it that has to be fetched. */
-export function toSvg(some: View[], titles: (v: View) => string): { svg: string, b: Box } | undefined {
-  const find = (id: string) => some.find(v => v.id === id), b0 = around(some.map(v => bounds(v, find))); if (!b0) return
-  const b = { x: b0.x - 30, y: b0.y - 30, w: b0.w + 60, h: b0.h + 60 }
-  const wrap = (t: string, w: number, size: number, max = 99) => t.split('\n').flatMap(l => { const n = Math.max(4, Math.floor(w / size / 0.58)), out: string[] = []; let now = ''; for (const x of l.split(' ')) { if (now && now.length + x.length + 1 > n) { out.push(now); now = x } else now = now ? now + ' ' + x : x } return [...out, now] }).slice(0, max)
-  const text = (t: string, x: number, y: number, w: number, size: number, color: string, max?: number, mid?: boolean) => `<text font-size="${size}" fill="${color}"${mid ? ' text-anchor="middle"' : ''}>${wrap(t, w, size, max).map((l, i) => `<tspan x="${mid ? x + w / 2 : x}" y="${y + size * (1 + i * 1.35)}">${esc(l)}</tspan>`).join('')}</text>`
-  const body = [...some].sort((p, q) => (p.kind === 'frame' ? -1 : 0) - (q.kind === 'frame' ? -1 : 0) || p.z - q.z).map(v => {
-    const c = COLORS[v.color], w = STROKE[v.size], size = TEXT[v.size], fill = v.fill === 'solid' ? c : v.fill === 'semi' ? c + '2e' : 'none', line = `stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"`
-    if (isLine(v)) { const [p, q] = ends(v, find), r = Math.atan2(q.y - p.y, q.x - p.x), n = w * 2.4 + 6; return `<path d="M${p.x} ${p.y}L${q.x} ${q.y}${v.kind === 'arrow' ? `M${q.x - Math.cos(r - .45) * n} ${q.y - Math.sin(r - .45) * n}L${q.x} ${q.y}L${q.x - Math.cos(r + .45) * n} ${q.y - Math.sin(r + .45) * n}` : ''}" fill="none" ${line}/>${v.text ? text(v.text, (p.x + q.x) / 2 - 100, (p.y + q.y) / 2 - size, 200, size * .75, c, 2, true) : ''}` }
-    if (v.kind === 'draw') return `<path transform="translate(${v.x} ${v.y})" d="${smooth(v.points)}" fill="${v.fill === 'none' ? 'none' : fill}" ${line}/>`
-    const mid = () => { const n = wrap(v.text, v.w - 16, size * .85).length; return v.text ? text(v.text, v.x + 8, v.y + v.h / 2 - n * size * .85 * 1.35 / 2, v.w - 16, size * .85, v.fill === 'solid' ? '#0a1214' : c, 99, true) : '' }
-    if (v.kind === 'rectangle') return `<rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" rx="5" fill="${fill}" ${line}/>${mid()}`
-    if (v.kind === 'ellipse') return `<ellipse cx="${v.x + v.w / 2}" cy="${v.y + v.h / 2}" rx="${v.w / 2}" ry="${v.h / 2}" fill="${fill}" ${line}/>${mid()}`
-    if (v.kind === 'diamond') return `<path d="M${v.x + v.w / 2} ${v.y}L${v.x + v.w} ${v.y + v.h / 2}L${v.x + v.w / 2} ${v.y + v.h}L${v.x} ${v.y + v.h / 2}Z" fill="${fill}" ${line}/>${mid()}`
-    if (v.kind === 'text') return text(v.text, v.x, v.y, v.w, size, c)
-    if (v.kind === 'sticky') return `<rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" rx="3" fill="${v.color === 'white' ? COLORS.yellow : c}"/>${text(v.text, v.x + 14, v.y + 10, v.w - 28, size * .85, '#10191a')}`
-    if (v.kind === 'frame') return `<rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" rx="4" fill="none" stroke="#555"/>${text(v.text, v.x, v.y - 24, v.w, 14, '#aaa', 1)}`
-    return `<rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" rx="6" fill="#101112" stroke="#444"/>${text(titles(v), v.x + 12, v.y + 8, v.w - 24, 14, '#fff', Math.max(1, Math.floor(v.h / 19) - 1))}`
-  }).join('')
-  return { b, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b.x} ${b.y} ${b.w} ${b.h}" width="${b.w}" height="${b.h}" font-family="Courier New, monospace"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="#0a0a0a"/>${body}</svg>` }
-}
-export async function save(name: string, some: View[], kind: 'svg' | 'png') {
-  const titles = (v: View) => { const of = v.of ? g().at(v.of + '/title').one?.value ?? g().at(v.of + '/name').one?.value : undefined; return String(of ?? v.preview?.title ?? v.file?.name ?? (v.text || v.url)) }
-  const made = toSvg(some, titles); if (!made) return
-  let blob = new Blob([made.svg], { type: 'image/svg+xml' })
-  if (kind === 'png') {
-    const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(made.svg); await img.decode()
-    const s = Math.min(2, 8000 / Math.max(made.b.w, made.b.h)), canvas = document.createElement('canvas'); canvas.width = made.b.w * s; canvas.height = made.b.h * s; canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
-    blob = await new Promise(f => canvas.toBlob(b => f(b!), 'image/png'))
-  }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name || 'board'}.${kind}`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000)
 }

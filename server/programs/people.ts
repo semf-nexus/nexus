@@ -175,6 +175,12 @@ can({
     return [...all.values()].filter(w => at === '@public' || w.readers.some(r => r.who === at)).sort((a, b) => b.readers.length - a.readers.length).slice(0, 500)
   },
   preview: async (_, a) => preview(text(a.url, 2000)),
+  image: async ({ caller }, a) => {
+    if (!caller.me) throw new Error('Log in first')
+    const got = await get(text(a.url, 2000), { max: 8e6, accept: /^image\// })
+    if (got.status >= 400 || !got.body.length) throw new Error('That image could not be fetched')
+    return `data:${String(got.headers['content-type']).split(';')[0]};base64,${got.body.toString('base64')}`
+  },
 })
 
 const EMBEDS: [RegExp, (m: RegExpExecArray) => string][] = [
