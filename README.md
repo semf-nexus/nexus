@@ -1,0 +1,54 @@
+# Project board
+
+Where people of [SEMF](https://semf.org.es) share projects, notes and what they read. Its name is a placeholder: `NEXT_PUBLIC_NAME`.
+
+```sh
+nvm use          # Node 26
+npm install      # Next, React and TypeScript: nothing else
+npm run dev      # http://localhost:4000, with /login/dev?as=ada&groups=@semf,@semf.discord to be anyone
+npm run check && npm test
+```
+
+To run it: copy `.env.example` to `.env`, then `npm run build && npm start`. One process serves the static pages and the graph; put something that does https in front of it (and lets WebSockets through), and set `PUBLIC_URL`. Everything is in the `DATA` folder: that is the backup. Keep `key` with it, or the tokens in it can't be read.
+
+## Setting up
+
+**Discord.** Make an application at discord.com/developers. Under *Bot*, turn on the *Server Members* and *Message Content* intents. Invite it with View Channels and Read Message History. `DISCORD_MEMBER_ROLE_ID` is the role that makes someone a SEMF member. Only channels everyone in the server can see are read. `/nexus forget` removes someone's messages and stops keeping them.
+
+**Logging in.** For each of Google, Discord, GitHub and ORCID: an OAuth application that comes back to `PUBLIC_URL/login/<which>/back`. Nobody's email is asked for.
+
+**Models.** Without any, search still works by words and by likeness of words, and boards are suggested but named after their words. For more:
+
+```sh
+ollama pull nomic-embed-text && ollama pull qwen3
+MODEL_URL=http://localhost:11434/v1 EMBED_MODEL=nomic-embed-text CHAT_MODEL=qwen3
+```
+
+Changing `EMBED_MODEL` goes through everything again by itself. People can also use a model on their own computer, in their settings: then the server only finds the passages.
+
+## How it works
+
+There is one graph. Everything is at a location in it, `@ada/projects/7f3/title`, and any number of things can be there at once: two people who write at the same time are both there, until someone makes it one. The page holds the part of the graph it looks at, the server holds all of it, and they tell each other what changes. So there is no API to write for something new: write to a location.
+
+```ts
+const it = useRay<Project>('@ada/projects/7f3', 1)
+it.title.one                // one of them
+it.title.set('Numerosity')  // saved, sent to everyone here who may read it, and can be undone
+it.tags.all                 // all of them
+```
+
+- `ray/` the graph: `Many` (none, one, or many of something), `Location`, `Graph`, `Access`, `Ray`. Runs the same on both sides. This is the part to replace by Ray.
+- `nexus/` what is kept where, and reading notes.
+- `server/` `Store` keeps the graph in SQLite, `Connection` checks every change and who may see it, `Auth` logs in. `programs/` follow the graph and do things: search, imports, boards, reading, Discord.
+- `components/`, `app/` the pages. Static: the server sends files and the graph, never html it made.
+
+**Who may.** As in Ray's `Access`, the only thing said is who: `x/.who` may read, `x/=/.who` may change, `x/&=/.who` may add. What is said nearest counts. Names are `@ada`, `@public`, `@semf`, `@semf.<role>`, `@semf.discord`, and `#<hash>` for whoever holds a link. Only the owner can change who may. Search, answers and suggestions use only what whoever sees them may read.
+
+**A program on the server** follows locations, or does something when asked:
+
+```ts
+when('@{p}/reading/{r}/title', ({ p, r }) => …)
+can({ related: ({ at, caller }) => … })   // await nexus.run(at, 'related')
+```
+
+**Websites on a board** are shown in a sandboxed frame by the browser. The server only fetches titles and imports, and never from addresses on its own network.
