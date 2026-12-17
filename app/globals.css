@@ -72,6 +72,7 @@ label.row { display: block; margin: 0 0 14px; font-size: 12px; color: var(--dim)
 /* Seen from outside, one's picture, sites and following work without going in. */
 .world > .items > .item > .bio .inside :is(.portrait, .face button, .sites a, .similar a, .projects a) { pointer-events: auto; } .bio .inside .panel { box-shadow: none; }
 .where { padding: 7px 15px 5px; font-size: 11px; color: var(--dimmer); border-bottom: 1px solid rgba(255,255,255,.06); background: rgba(255,255,255,.02); }
+.mine { flex: none; padding: 0 12px; border-top: 1px solid var(--line); background: #0e0f10; }
 .piece svg { width: 20px; height: 20px; color: var(--teal); margin-bottom: 7px; }
 .portrait { position: relative; flex: none; padding: 0; background: none; border: 0; border-radius: 50%; cursor: pointer; display: grid; } .portrait > span:last-child { position: absolute; right: -2px; bottom: -2px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: #16272b; border: 2px solid #0e0f10; color: var(--bright); } .portrait svg { width: 14px; height: 14px; } .portrait:hover .avatar { border-color: var(--teal); filter: brightness(1.2); } .portrait:hover > span:last-child { background: var(--teal); color: #041316; } .portrait.busy { opacity: .5; }
 .panel.far { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: var(--dim); font: 34px var(--title); text-align: center; } .panel.far svg { width: 64px; height: 64px; }

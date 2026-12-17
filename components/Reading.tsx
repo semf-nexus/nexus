@@ -2,18 +2,39 @@
 import { useEffect, useState } from 'react'
 import { commits } from '../ray/Ray.ts'
 import type { Programs, Reading } from '../nexus/Nexus.ts'
-import { nexus, safe, useMe, useRay, useRun, useVersion, uuid } from './client.ts'
+import { nexus, ray, safe, useMe, useRay, useRun, useVersion, uuid } from './client.ts'
 import { Access, Dialog, Edit, Go, Icon, Who } from './ui.tsx'
 import { Share } from './Share.tsx'
 import { Markdown } from './Markdown.tsx'
 
 export const STATUS: Record<string, string> = { want: 'Wants to read', reading: 'Reading', read: 'Read', stopped: 'Stopped' }
-const part = (at: unknown, of: unknown, status: unknown) => status === 'read' ? 1 : Number(of) > 0 ? Math.min(1, Math.max(0, Number(at) / Number(of))) : 0
+const part = (at: unknown, of: unknown, status: unknown) => status === 'read' ? 1 : Number(of) > 0 ? Math.min(1, Math.max(0, (Number(at) || 0) / Number(of))) : 0
 const far = (at: unknown, of: unknown, status?: unknown) => Number(of) > 0 ? `p. ${status === 'read' ? of : Math.min(Number(of), Number(at) || 0)} of ${of}` : ''
 /** How far someone else is. */
 export const Far = ({ at, of, status }: { at: unknown, of: unknown, status: unknown }) => <><div className="bar grow"><i style={{ width: part(at, of, status) * 100 + '%' }} /></div><span className="small dim" style={{ whiteSpace: 'nowrap' }}>{far(at, of, status)}</span></>
 export const Cover = ({ src, title }: { src?: unknown, title: string }) => safe(src) ? <img className="cover" src={safe(src)} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span className="cover" aria-hidden>{title[0]}</span>
 
+const bare = (x: unknown) => String(x ?? '').toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), page = (x: unknown) => { try { const u = new URL(String(x)); return u.hostname.replace(/^(www|m)\./, '') + u.pathname.replace(/\/$/, '') + (/[?&](v|id)=[^&]+/.exec(u.search)?.[0] ?? '') } catch { return '' } }
+/** What someone already has on their shelf for this: by its address, or its name and who it is by. The one they got furthest in. */
+export function onShelf(who: string, x: { title?: string, by?: string, url?: string }): string | undefined {
+  const at = who + '/reading', link = page(x.url), names = new Set([bare(x.title), ...String(x.title ?? '').split(/\s[-–—|·]\s|:\s|\s\(/).map(bare)].filter(Boolean)), by = new Set(bare(x.by).split(' ').filter(w => w.length > 2))
+  const all = ray(at).each.where((r: any) => {
+    if (!r.title.one) return false
+    if (link && (link === page(r.url.one) || link === page(r.wikipedia.one?.url))) return true
+    const title = bare(r.title.one), short = bare(String(r.title.one).split(/:\s/)[0]), theirs = bare(r.by.one).split(' ')
+    // One word is a name many things have, unless it is by the same person.
+    const alike = names.has(title) || names.has(short), same = theirs.some(w => by.has(w)); return alike && (same || (!by.size || !theirs[0]) && title.includes(' '))
+  }).values as any[]
+  return all.sort((a, b) => part(b.at.one, b.of.one, b.status.one) - part(a.at.one, a.of.one, a.status.one))[0]?.$.at
+}
+/** How far someone is in something, in words. */
+export const where = (at: string) => { const r = ray(at); return far(r.at.one, r.of.one, r.status.one) || (r.status.one && STATUS[r.status.one]) || '' }
+/** On a link to something one reads: where one is in it. */
+export function Mine({ url, title }: { url: string, title?: string }) {
+  const me = useMe(); useRay(me ? me + '/reading' : '', 2); const at = me && onShelf(me, { url, title }), r = useRay(at || '', 1)
+  if (!at) return null
+  return <div className="mine" onPointerDown={e => e.stopPropagation()}><Place r={r} title={String(r.title.one ?? '')} /></div>
+}
 export function Shelf({ at }: { at: string }) {
   const it = useRay(at + '/reading', 2), own = useMe() === at, [add, setAdd] = useState(false), [share, setShare] = useState(false), { value: shared } = useRun(at, 'readers', {}, [it.each.count])
   const all = it.each.where((r: any) => r.title.one).by((r: any) => -(r.title.$.entries.one?.when ?? 0))
@@ -45,13 +66,14 @@ export function Place({ r, title }: { r: any, title: string }) {
 }
 
 export function AddReading({ at, close, done }: { at: string, close: () => void, done?: (at: string) => void }) {
-  const [text, set] = useState(''), [kind, setKind] = useState<Reading['kind']>('book'), [found, setFound] = useState<Awaited<ReturnType<Programs['work']>>>([]), [busy, setBusy] = useState(false), link = /^https?:\/\//.test(text.trim())
+  const [text, set] = useState(''), [kind, setKind] = useState<Reading['kind']>('book'), [found, setFound] = useState<Awaited<ReturnType<Programs['work']>>>([]), [busy, setBusy] = useState(false), link = /^https?:\/\//.test(text.trim()), shelf = useRay(at + '/reading', 2), here = text.trim().length > 1 && !link ? shelf.each.where((r: any) => bare(`${r.title.one} ${r.by.one ?? ''}`).includes(bare(text))).first(5).values as any[] : []
   useEffect(() => { if (text.trim().length < 3 || link) return setFound([]); setBusy(true); const t = setTimeout(() => nexus.run('@public', 'work', { text, kind }).then(setFound, () => {}).finally(() => setBusy(false)), 500); return () => clearTimeout(t) }, [text, kind])
-  const add = (x: { title: string, by?: string, url?: string, image?: string, pages?: number }) => { const id = `${at}/reading/${uuid().slice(0, 12)}`; nexus.commit(...commits(nexus.graph, id, { title: x.title, by: x.by || undefined, url: x.url || undefined, image: x.image || undefined, of: x.pages || undefined, kind, status: 'reading' })); done?.(id); close() }
+  const has = (id: string) => { const p = where(id); nexus.say(`Already on your shelf${p && `: ${p}`}`); done?.(id); close() }
+  const add = (x: { title: string, by?: string, url?: string, image?: string, pages?: number }) => { const had = onShelf(at, x); if (had) return has(had); const id = `${at}/reading/${uuid().slice(0, 12)}`; nexus.commit(...commits(nexus.graph, id, { title: x.title, by: x.by || undefined, url: x.url || undefined, image: x.image || undefined, of: x.pages || undefined, kind, status: 'reading' })); done?.(id); close() }
   const byLink = async () => { setBusy(true); try { const p = await nexus.run('@public', 'preview', { url: text.trim() }); add({ title: p.title || text, by: p.site, url: text.trim(), image: p.image }) } catch (e) { nexus.say((e as Error).message); setBusy(false) } }
   return <Dialog title="Add what you read" close={close}><div className="seg" style={{ marginBottom: 10 }}>{(['book', 'paper', 'post', 'video'] as const).map(k => <button key={k} className={k === kind ? 'on' : ''} onClick={() => setKind(k)}>{k}</button>)}</div>
     <input className="field" autoFocus placeholder="A title, an author, or a link" value={text} onChange={e => set(e.target.value)} onKeyDown={e => e.key === 'Enter' && text.trim() && (link ? byLink() : add({ title: text.trim() }))} />
-    <div className="table" style={{ marginTop: 10 }}>{link ? <button className="line" onClick={byLink} disabled={busy}>{busy ? 'Looking at it…' : `Add ${text}`}</button> : <>{found.map((f, i) => <button key={i} className="line" onClick={() => add(f)}><Cover src={f.image} title={f.title || '?'} /><span className="grow"><span className="name">{f.title}</span><br /><span className="dim small">{f.by} {f.about && `· ${f.about}`}</span></span></button>)}{text.trim() && <button className="line" onClick={() => add({ title: text.trim() })}><span className="dim">{busy ? 'Looking… or add' : 'Add'} “{text.trim()}” as it is</span></button>}</>}</div>
+    <div className="table" style={{ marginTop: 10 }}>{here.map(r => <button key={r.$.id} className="line" onClick={() => has(r.$.at)}><Cover src={r.image.one || r.wikipedia.one?.image} title={String(r.title.one)} /><span className="grow"><span className="name">{r.title.one}</span><br /><span className="small link">On your shelf{where(r.$.at) && ` · ${where(r.$.at)}`}</span></span></button>)}{link ? <button className="line" onClick={byLink} disabled={busy}>{busy ? 'Looking at it…' : `Add ${text}`}</button> : <>{found.map((f, i) => <button key={i} className="line" onClick={() => add(f)}><Cover src={f.image} title={f.title || '?'} /><span className="grow"><span className="name">{f.title}</span><br /><span className="dim small">{f.by} {f.about && `· ${f.about}`}</span></span></button>)}{text.trim() && <button className="line" onClick={() => add({ title: text.trim() })}><span className="dim">{busy ? 'Looking… or add' : 'Add'} “{text.trim()}” as it is</span></button>}</>}</div>
     <p className="small dimmer">Its Wikipedia article is linked by itself, if there is one. People who read the same thing are shown together.</p></Dialog>
 }
 

@@ -11,7 +11,7 @@ import { useResolve } from '../Notes.tsx'
 import { Panel, PANELS } from './Panel.tsx'
 import { keep } from './projects.tsx'
 import { home, isBio, isPlayer, titleOf } from './spaces.ts'
-import { Cover, STATUS, Far, Place } from '../Reading.tsx'
+import { Cover, Mine, STATUS, Far, Place } from '../Reading.tsx'
 import { COLORS, STROKE, TEXT, boundary, dashes, ends, fit, isLine, smooth, views, type Point, type View } from './geometry.ts'
 
 export const Drawn = memo(function Drawn({ v, a, b }: { v: View, a: Point, b: Point }) {
@@ -74,7 +74,7 @@ function Embed({ v, active, px }: { v: View, active?: boolean, px: number }) {
   const may = frame?.startsWith('https://') && new URL(frame).origin !== location.origin
   return <div className="cardy"><header><Icon name="embed" /><span className="cut grow">{p?.title || v.url}</span><a href={safe(v.url)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${host}`} title={host} style={{ display: 'grid' }}><Icon name="open" /></a></header>
     {may && px > 170 ? <iframe title={p?.title ?? v.url} src={frame} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation" allow="fullscreen; picture-in-picture; encrypted-media" style={{ flex: 1, border: 0, background: '#fff', pointerEvents: active ? 'auto' : 'none' }} />
-      : <div className="in">{safe(p?.image) && <img src={safe(p?.image)} alt="" draggable={false} referrerPolicy="no-referrer" style={{ width: '100%', maxHeight: '65%', objectFit: 'cover', borderRadius: 4 }} />}<p style={{ margin: '8px 0' }}>{p?.about}</p><span className="dimmer">{host}{p && !frame && ' doesn\'t let itself be shown inside other sites'}</span></div>}</div>
+      : <div className="in">{safe(p?.image) && <img src={safe(p?.image)} alt="" draggable={false} referrerPolicy="no-referrer" style={{ width: '100%', maxHeight: '65%', objectFit: 'cover', borderRadius: 4 }} />}<p style={{ margin: '8px 0' }}>{p?.about}</p><span className="dimmer">{host}{p && !frame && ' doesn\'t let itself be shown inside other sites'}</span></div>}{px > 110 && <Mine url={v.url} title={p?.title} />}</div>
 }
 function Hidden({ what }: { what: string }) { return <div className="cardy"><div className="in dimmer" style={{ display: 'grid', placeItems: 'center', textAlign: 'center' }}><span><Icon name="lock" /><br />{what} you can't see</span></div></div> }
 function NoteCard({ at, active, px }: { at: string, active?: boolean, px: number }) {
