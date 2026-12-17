@@ -11,7 +11,7 @@ import { useResolve } from '../Notes.tsx'
 import { Panel, PANELS } from './Panel.tsx'
 import { keep } from './projects.tsx'
 import { home, isPlayer, titleOf } from './spaces.ts'
-import { Cover, STATUS } from '../Reading.tsx'
+import { Cover, STATUS, Far, Place } from '../Reading.tsx'
 import { COLORS, STROKE, TEXT, boundary, dashes, ends, fit, isLine, smooth, views, type Point, type View } from './geometry.ts'
 
 export const Drawn = memo(function Drawn({ v, a, b }: { v: View, a: Point, b: Point }) {
@@ -84,8 +84,7 @@ function NoteCard({ at, active, px }: { at: string, active?: boolean, px: number
 }
 function ReadingCard({ at }: { at: string }) {
   const r = useRay(at, 1), loaded = useLoaded(at), w = r.wikipedia.one, title = String(r.title.one ?? ''); if (loaded && !title) return <Hidden what="Something read" />
-  const part = r.status.one === 'read' ? 1 : r.of.one ? r.at.one / r.of.one : (r.at.one ?? 0) / 100
-  return <div className="cardy"><div className="in" style={{ display: 'flex', gap: 12 }}><Cover src={r.image.one || w?.image} title={title} /><div className="grow"><b style={{ color: '#fff' }}>{title}</b><div className="dim">{r.by.one}</div><div className="bar" style={{ margin: '8px 0' }}><i style={{ width: Math.min(100, part * 100) + '%' }} /></div><div className="flex" style={{ gap: 5 }}><Who at={at.split('/')[0]} size={16} /><span className="dimmer">{STATUS[r.status.one]}</span></div>{w && <a className="link" href={safe(w.url)} target="_blank" rel="noopener noreferrer">Wikipedia</a>}</div></div></div>
+  return <div className="cardy"><div className="in" style={{ display: 'flex', gap: 12 }}><Cover src={r.image.one || w?.image} title={title} /><div className="grow"><b style={{ color: '#fff' }}>{title}</b><div className="dim">{r.by.one}</div>{nexus.me === at.split('/')[0] ? <Place r={r} title={title} /> : <div className="flex" style={{ margin: '8px 0' }}><Far at={r.at.one} of={r.of.one} status={r.status.one} /></div>}<div className="flex" style={{ gap: 5 }}><Who at={at.split('/')[0]} size={16} /><span className="dimmer">{STATUS[r.status.one]}</span></div>{w && <a className="link" href={safe(w.url)} target="_blank" rel="noopener noreferrer">Wikipedia</a>}</div></div></div>
 }
 function RefCard({ at }: { at: string }) {
   const x = useRay(at, 1), loaded = useLoaded(at), name = String(x.name.one ?? x.title.one ?? at); if (loaded && !x.name.one && !x.title.one) return <Hidden what="Someone or something" />

@@ -83,9 +83,27 @@ async function recognise(at: string) {
   const work = page?.url ? 'wikipedia:' + decodeURIComponent(page.url.split('/wiki/')[1] ?? '') : doi(url) ? 'doi:' + doi(url) : kind === 'post' || kind === 'video' ? address(url) || plain(title) : plain(title.split(':')[0]) + (words(by).at(-1) ? '/' + words(by).at(-1) : '')
   if (it.work.one !== work) it.work.set(work)
 }
+/** How many pages it has, when nobody said. */
+async function paged(at: string) {
+  const title = value(at + '/title')[0], by = value(at + '/by')[0] ?? '', kind = value(at + '/kind')[0] ?? 'book', url = value(at + '/url')[0] ?? ''
+  if (!title || graph.has(at + '/of') || !['book', 'paper'].includes(kind)) return
+  let of = 0
+  try {
+    if (kind === 'book') {
+      const own = plain(title.split(/[:–—]/)[0]), surname = words(by.split(',')[0]).at(-1)
+      const { docs } = await json(`https://openlibrary.org/search.json?${new URLSearchParams({ q: `${title} ${by.split(',')[0]}`.trim(), limit: '8', fields: 'title,author_name,key,number_of_pages_median' })}`) as { docs: any[] }
+      of = Number(docs.find(b => b.number_of_pages_median && (url.endsWith(b.key) || plain(String(b.title).split(/[:–—]/)[0]) === own && (!surname || words((b.author_name ?? []).join(' ')).includes(surname))))?.number_of_pages_median)
+    } else if (doi(url)) { const m = /^(\d+)\s*[-–]\s*(\d+)$/.exec(String((await json(`https://api.crossref.org/works/${encodeURIComponent(doi(url)!)}`)).message.page ?? '')); if (m) of = +m[2] - +m[1] + 1 }
+  } catch {}
+  if (!(of > 0) || graph.has(at + '/of') || !graph.has(at + '/title')) return
+  const it = ray(at), before = Number(it.at.one) || 0
+  if (before) it.at.set(Math.round(Math.min(100, before) / 100 * of)) // It was in percent.
+  it.of.set(of)
+}
+setTimeout(async () => { for (const p of players()) for (const r of graph.children(p + '/reading')) if (!graph.has(`${p}/reading/${r}/of`)) { await paged(`${p}/reading/${r}`); await new Promise(f => setTimeout(f, 1000)) } }, 3000).unref()
 when('@{p}/reading/{r}/{field}', ({ p, r, field }, c) => {
   const at = `@${p}/reading/${r}`
-  if (['title', 'by', 'url', 'kind'].includes(field) || (field === 'wikipedia' && c.who !== '@nexus')) quiet('recognise ' + at, 900, () => recognise(at))
+  if (['title', 'by', 'url', 'kind'].includes(field) || (field === 'wikipedia' && c.who !== '@nexus')) quiet('recognise ' + at, 900, () => { void recognise(at); void paged(at) })
 })
 
 // ---- Following ----

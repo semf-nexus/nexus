@@ -8,8 +8,10 @@ import { Share } from './Share.tsx'
 import { Markdown } from './Markdown.tsx'
 
 export const STATUS: Record<string, string> = { want: 'Wants to read', reading: 'Reading', read: 'Read', stopped: 'Stopped' }
-const part = (at: unknown, of: unknown, status: unknown) => status === 'read' ? 1 : Number(of) > 0 ? Math.min(1, Math.max(0, Number(at) / Number(of))) : Math.min(1, Math.max(0, Number(at) / 100)) || 0
-const far = (at: unknown, of: unknown) => Number(at) > 0 ? Number(of) > 0 ? `p. ${at} of ${of}` : `${at}%` : ''
+const part = (at: unknown, of: unknown, status: unknown) => status === 'read' ? 1 : Number(of) > 0 ? Math.min(1, Math.max(0, Number(at) / Number(of))) : 0
+const far = (at: unknown, of: unknown, status?: unknown) => Number(of) > 0 ? `p. ${status === 'read' ? of : Math.min(Number(of), Number(at) || 0)} of ${of}` : ''
+/** How far someone else is. */
+export const Far = ({ at, of, status }: { at: unknown, of: unknown, status: unknown }) => <><div className="bar grow"><i style={{ width: part(at, of, status) * 100 + '%' }} /></div><span className="small dim" style={{ whiteSpace: 'nowrap' }}>{far(at, of, status)}</span></>
 export const Cover = ({ src, title }: { src?: unknown, title: string }) => safe(src) ? <img className="cover" src={safe(src)} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span className="cover" aria-hidden>{title[0]}</span>
 
 export function Shelf({ at }: { at: string }) {
@@ -26,19 +28,20 @@ function Row({ at, own, others }: { at: string, own: boolean, others: Readers })
   return <div className="line reads"><Cover src={r.image.one || w?.image} title={title} /><div className="grow">
     <div className="flex" style={{ alignItems: 'flex-start' }}><div className="grow"><div>{safe(r.url.one) ? <a className="name" href={safe(r.url.one)} target="_blank" rel="noopener noreferrer">{title}</a> : <span className="name">{title}</span>}</div><div className="dim small">{r.by.one}</div></div>
       {own && <><button className={'act' + (read ? ' on' : '')} title={read ? 'Not done after all' : 'Done'} aria-label="Done" aria-pressed={read} onClick={() => r.status.set(read ? 'reading' : 'read')}><Icon name="check" /></button><button className="act bad" title="Remove" aria-label={`Remove ${title}`} onClick={() => confirm(`Remove “${title}” from what you read?`) && r.drop()}><Icon name="trash" /></button></>}</div>
-    {own && !read ? <Place r={r} title={title} /> : !read && Number(r.at.one) > 0 && <div className="flex" style={{ margin: '7px 0' }}><div className="bar grow"><i style={{ width: part(r.at.one, r.of.one, r.status.one) * 100 + '%' }} /></div><span className="small dim">{far(r.at.one, r.of.one)}</span></div>}
+    {own ? <Place r={r} title={title} /> : <div className="flex" style={{ margin: '7px 0' }}><Far at={r.at.one} of={r.of.one} status={r.status.one} /></div>}
     {w && <div className="flex" style={{ gap: 2, margin: '5px 0' }}><a className="tag" href={safe(w.url)} target="_blank" rel="noopener noreferrer" title={w.about}>W {w.title}</a>{own && <button className="act small" title="This isn't the right article" aria-label="This isn't the right article" onClick={() => r.wikipedia.set(null as any)}><Icon name="close" /></button>}</div>}
     <Edit value={r.thoughts.one ?? ''} set={x => x ? r.thoughts.set(x) : r.thoughts.remove()} may={own} many placeholder="What do you think of it?"><div className="small dim"><Markdown text={r.thoughts.one ?? ''} /></div></Edit>
     {others.length > 0 && <div className="small dim flex wrap" style={{ marginTop: 5 }}>Also: {others.slice(0, 8).map(o => <span key={o.reading} className="flex" style={{ gap: 4 }}><Who at={o.who} size={18} /><span className="dimmer">{o.status === 'reading' ? far(o.at, o.of) || 'reading' : STATUS[o.status]?.toLowerCase()}</span></span>)}</div>}
   </div></div>
 }
-/** Which page one is on: slid there. In percent for as long as nobody said how many pages there are. */
-function Place({ r, title }: { r: any, title: string }) {
-  const of = Number(r.of.one) || 0, most = of || 100, at = Math.min(most, Number(r.at.one) || 0), [now, set] = useState<number>(), x = now ?? at
-  const keep = () => { if (now === undefined) return; set(undefined); if (now === at) return; r.at.set(now); const s = now >= most ? 'read' : 'reading'; if ((r.status.one ?? 'reading') !== s) r.status.set(s) }
-  const pages = (n: number) => { if (!(n > 0) || n === of) return; if (!of && at) r.at.set(Math.round(at / 100 * n)); r.of.set(Math.round(n)) }
-  return <div className="flex place"><input type="range" className="slide grow" min={0} max={most} value={x} style={{ ['--at' as any]: x / most * 100 + '%' }} aria-label={`Where you are in ${title}`} aria-valuetext={of ? `page ${x} of ${of}` : `${x}%`} onChange={e => set(+e.target.value)} onPointerUp={keep} onKeyUp={keep} onBlur={keep} />
-    <span className="small dim">{of ? `p. ${x} of` : `${x}%`}</span><input key={of} className="many" inputMode="numeric" size={4} title="How many pages it has" aria-label="How many pages it has" placeholder="pages" defaultValue={of || ''} onBlur={e => pages(+e.target.value)} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} /></div>
+/** Which page one is on, of how many: slid there. The last page is having read it. */
+export function Place({ r, title }: { r: any, title: string }) {
+  const of = Number(r.of.one) || 0, read = r.status.one === 'read', at = read ? of : Math.min(of, Number(r.at.one) || 0), [now, set] = useState<number>(), x = now ?? at
+  const keep = () => { if (now === undefined) return; set(undefined); if (now === at) return; r.at.set(now); const s = now >= of ? 'read' : 'reading'; if ((r.status.one ?? 'reading') !== s) r.status.set(s) }
+  // What was said before anyone knew how many there are, was in percent.
+  const pages = (n: number) => { n = Math.round(n); if (!(n > 0) || n === of) return; const at = Number(r.at.one) || 0; if (!of && at) r.at.set(Math.round(Math.min(100, at) / 100 * n)); else if (at > n) r.at.set(n); r.of.set(n) }
+  return <div className="flex place"><input type="range" className="slide grow" min={0} max={of || 1} value={x} disabled={!of} title={of ? undefined : 'Say how many pages it has first'} style={{ ['--at' as any]: (of ? x / of * 100 : 0) + '%' }} aria-label={`Where you are in ${title}`} aria-valuetext={`page ${x} of ${of || 'unknown'}`} onChange={e => set(+e.target.value)} onPointerUp={keep} onKeyUp={keep} onBlur={keep} />
+    <span className="small dim"><span className="now" style={{ minWidth: `${String(of || 0).length + 3}ch` }}>p. {x}</span> of</span><input key={of} className={'many' + (of ? '' : ' ask')} inputMode="numeric" title="How many pages it has" aria-label="How many pages it has" placeholder="how many?" style={{ width: of ? `${String(of).length + .5}ch` : '9.5ch' }} defaultValue={of || ''} onBlur={e => pages(+e.target.value)} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} /></div>
 }
 
 export function AddReading({ at, close, done }: { at: string, close: () => void, done?: (at: string) => void }) {
@@ -63,5 +66,5 @@ export function Everyone() {
     <div className="flex wrap" style={{ margin: '16px 0' }}>{ordered.map(([at, p]) => <button key={at} className={'btn' + (only === at ? ' on' : '')} onClick={() => set(only === at ? undefined : at)}>{p.name} <span className="dimmer">{mine && at !== me ? `${p.works.intersection(mine).size} shared` : p.works.size}</span></button>)}</div>
     {value && !value.length && <div className="none">Nobody shares what they read with you yet.{me && <> <Go className="link" to={`/${me}/reading`}>Add yours</Go></>}</div>}
     <div className="table">{shown.map(w => <div key={w.work} className="line" style={{ alignItems: 'flex-start' }}><Cover src={w.image} title={w.title} /><div className="grow"><div><span className="name">{w.title}</span> <span className="dim small">{w.by}</span> {safe(w.wikipedia) && <a className="tag" href={safe(w.wikipedia)} target="_blank" rel="noopener noreferrer">Wikipedia</a>}</div>
-      {w.readers.map(r => <div key={r.reading} style={{ marginTop: 8 }}><div className="flex"><span style={{ width: 170 }} className="cut"><Who at={r.who} /></span><div className="bar" style={{ width: 130 }}><i style={{ width: part(r.at, r.of, r.status) * 100 + '%' }} /></div><span className="small dimmer">{STATUS[r.status]} {r.status === 'reading' && far(r.at, r.of)}</span></div>{r.thoughts && <div className="small dim" style={{ margin: '3px 0 0 26px' }}>{r.thoughts}</div>}</div>)}</div></div>)}</div></>
+      {w.readers.map(r => <div key={r.reading} style={{ marginTop: 8 }}><div className="flex"><span style={{ width: 170 }} className="cut"><Who at={r.who} /></span><Far at={r.at} of={r.of} status={r.status} />{!r.of && <span className="small dimmer">{STATUS[r.status]}</span>}</div>{r.thoughts && <div className="small dim" style={{ margin: '3px 0 0 26px' }}>{r.thoughts}</div>}</div>)}</div></div>)}</div></>
 }
