@@ -2,13 +2,13 @@
 // Notes that are files on this computer. The page reads them and says which there are; the server says which of those it
 // doesn't have as they are, and only those are sent. A folder can be held on to: then it is looked at again whenever
 // this is open, and what changed there changes here.
-import { isNote } from '../nexus/notes.ts'
+import { isHidden, isPage } from '../nexus/notes.ts'
 import { typeOf } from '../nexus/files.ts'
 import { unzip } from '../nexus/archive.ts'
 import { nexus, upload } from './client.ts'
 
 export type Found = { path: string, file: () => Promise<Blob>, stamp?: string }
-const LARGEST = 500e6, skip = (name: string) => /^(\.|~\$|desktop\.ini$|thumbs\.db$)/i.test(name) || name === 'node_modules' || name === '__MACOSX'
+const LARGEST = 500e6, skip = isHidden
 async function open(all: Found[]): Promise<Found[]> {
   const out: Found[] = []
   for (const f of all) {
@@ -40,7 +40,7 @@ export const isMany = (data: DataTransfer) => [...data.items].some(x => x.webkit
 type How = { at?: string, topics?: boolean, whole: boolean, folder?: string, quiet?: boolean, sure?: boolean, say?: (x: string) => void }
 /** Makes an import the same as these files. The same ones again are the same import. */
 export async function bring(kind: string, title: string, some: Found[], how: How): Promise<{ at: string, had: boolean, changed: number }> {
-  const say = how.say ?? (() => {}), all = (await open(some)).filter(f => !f.path.split('/').some(skip)), page = (f: Found) => isNote(f.path) || /\.html?$/i.test(f.path)
+  const say = how.say ?? (() => {}), all = (await open(some)).filter(f => !isHidden(f.path)), page = (f: Found) => isPage(f.path)
   const notes = all.filter(page), others = all.filter(f => !page(f)); if (!all.length && !how.at) throw new Error('There is nothing in there')
   say('Seeing what is new'); for (let i = 0; i < all.length; i++) { const f = all[i]; if (!f.stamp) { const b = await f.file(); f.stamp = b instanceof File ? `${b.lastModified}:${b.size}` : `0:${b.size}:${page(f) ? (await b.text()).length : ''}` } }
   const got = await nexus.run('@public', 'sync', { at: how.at, kind, title, whole: how.whole, folder: how.folder, files: [...notes, ...others].map(f => [f.path, f.stamp!.startsWith('0:') ? '' : f.stamp!]) })

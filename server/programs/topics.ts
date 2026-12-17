@@ -6,6 +6,7 @@ import { allows } from '../../ray/Access.ts'
 import { commits, ref } from '../../ray/Ray.ts'
 import type { Commit } from '../../ray/Graph.ts'
 import { uuid } from '../../ray/Location.ts'
+import { folderOf } from '../../nexus/links.ts'
 import { isPart, tag } from '../../nexus/notes.ts'
 import { can, inLine, ray, store } from '../programs.ts'
 import { chatJson, chatting, dot, unit, words } from './model.ts'
@@ -161,14 +162,14 @@ async function read(at: string, say: (x: string) => void) {
     await new Promise(f => setTimeout(f, 700))
   }
 }
-/** Each note in a topic. New ones go where they fit in the topics there are; `again` starts over. */
-export async function organise(at: string, again: boolean, say: (x: string) => void = () => {}): Promise<number> {
+/** Each note in a topic. New ones go where they fit in the topics there are; `again` starts over, `anew` only when nobody changed any of it. */
+export async function organise(at: string, again: boolean, say: (x: string) => void = () => {}, anew = false): Promise<number> {
   await read(at, say); say('Seeing what belongs together')
   const notes: Note[] = [], seen = new Map<string, number>(), folders = new Map<string, number>(), vectors = new Map<string, Float32Array[]>()
   for (const p of passages(at + '/pages')) if (p.vector) vectors.get(p.at)?.push(p.vector) ?? vectors.set(p.at, [p.vector])
   for (const id of graph.children(at + '/pages')) {
     const here = `${at}/pages/${id}`, path = value(here + '/path')[0] ?? '', title = value(here + '/title')[0]; if (!title || isPart(path, graph.at(here + '/loose').one?.value)) continue
-    const text = value(here + '/content/text')[0] || value(here + '/content/file/in/words')[0] || '', v = vectors.get(here), terms = new Map<string, number>(), folder = path.includes('/') && !/^(https?:|\/)/.test(path) ? path.slice(0, path.lastIndexOf('/')) : ''
+    const text = value(here + '/content/text')[0] || value(here + '/content/file/in/words')[0] || '', v = vectors.get(here), terms = new Map<string, number>(), folder = folderOf(path, value(here + '/folder')[0])
     for (const w of words(title + ' ' + title + ' ' + text.replace(/https?:\S+/g, '').slice(0, 20_000))) terms.set(w, (terms.get(w) ?? 0) + 1)
     for (const w of terms.keys()) seen.set(w, (seen.get(w) ?? 0) + 1)
     if (folder) folders.set(folder, (folders.get(folder) ?? 0) + 1)
@@ -181,7 +182,7 @@ export async function organise(at: string, again: boolean, say: (x: string) => v
   const write = async () => { for (let i = 0; i < list.length; i += 1500) { store.commit(...list.slice(i, i + 1500)); await breathe() } }
 
   const lost = notes.filter(n => { const t = place(n); return !t || !topics.includes(t) }), touched = topics.some(t => graph.at(t + '/title').one?.who !== '@nexus') || notes.some(n => { const e = graph.at(n.at + '/in').one; return e && e.who !== '@nexus' })
-  if (topics.length && !again && (touched || lost.length <= Math.max(30, 0.5 * (notes.length - lost.length)))) {
+  if (topics.length && !again && (touched || !anew && lost.length <= Math.max(30, 0.5 * (notes.length - lost.length)))) {
     // A topic is where its notes are, on average.
     const held = new Map<string, Told[]>(); for (const n of told) { const t = place(n); if (t && topics.includes(t)) held.get(t)?.push(n) ?? held.set(t, [n]) }
     const middles = [...held].map(([t, g]) => [t, mean(g.map(x => x.v))] as const), journal = topics.find(t => graph.at(t + '/kind').one?.value === 'journal')

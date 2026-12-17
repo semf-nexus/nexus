@@ -9,7 +9,8 @@ import { commits, ref } from '../../ray/Ray.ts'
 import type { Commit } from '../../ray/Graph.ts'
 import { uuid, valid } from '../../ray/Location.ts'
 import { entries } from '../../nexus/archive.ts'
-import { fromHtml, isImage, isNote, isPart, mark, parse } from '../../nexus/notes.ts'
+import { finder } from '../../nexus/links.ts'
+import { fromHtml, htmlNote, isHidden, isImage, isNote, isPage, isPart, mark, parse } from '../../nexus/notes.ts'
 import { isDocument, typeOf } from '../../nexus/files.ts'
 import type { From as Was } from '../../nexus/Nexus.ts'
 import { config, log } from '../config.ts'
@@ -21,9 +22,13 @@ import { value } from './search.ts'
 
 const { graph } = store
 /** `same`: it is there, and didn't change since the stamp it had. */
-export type Page = { path: string, stamp?: string, same?: boolean, title?: string, text?: string, tags?: string[], url?: string, when?: number, file?: { bytes: Uint8Array, name: string, type: string } }
+export type Page = { path: string, stamp?: string, same?: boolean, title?: string, text?: string, tags?: string[], url?: string, when?: number, folder?: string, links?: string[], file?: { bytes: Uint8Array, name: string, type: string } }
 export const pageId = (path: string) => createHash('sha1').update(path).digest('hex').slice(0, 16)
 const wait = (ms: number) => new Promise(f => setTimeout(f, ms))
+/** When what is seen in an import becomes more, those that are there are read again. */
+const READS = 2
+/** So many files of a program are still shown one by one, as those of a folder are. */
+const CODE = 4000
 const LARGEST = 100e6, UNPACKED = 8e9, NOTEBOOK = /\.(nb|cdf|ipynb|tldr|excalidraw|canvas)$/i, named = (path: string) => path.split('/').pop()!
 
 type Source = {
@@ -63,7 +68,14 @@ const notion = (token: string) => {
     do { const got = await call('/search', { filter: { property: 'object', value: 'page' }, page_size: 100, ...cursor ? { start_cursor: cursor } : {} }); all.push(...got.results); cursor = got.has_more ? got.next_cursor : undefined } while (cursor && all.length < most)
     return { all: all.filter(p => !p.archived && !p.in_trash), more: !!cursor }
   }
-  return { call, pages }
+  /** Where each page was: the pages and databases it is in, by name. */
+  const folders = async (all: any[]) => {
+    const held: any[] = []; let cursor: string | undefined; do { const got = await call('/search', { filter: { property: 'object', value: 'database' }, page_size: 100, ...cursor ? { start_cursor: cursor } : {} }); held.push(...got.results); cursor = got.has_more ? got.next_cursor : undefined } while (cursor)
+    const name = (x: any) => ((x.object === 'database' ? x.title : (Object.values(x.properties ?? {}) as any[]).find(p => p.type === 'title')?.title) ?? []).map((t: any) => t.plain_text).join('').replaceAll('/', ' ').trim() || 'Untitled'
+    const byId = new Map([...all, ...held].map(x => [x.id, x])), up = (x: any) => byId.get(x.parent?.page_id ?? x.parent?.database_id)
+    return (p: any) => { const out: string[] = []; for (let x = up(p); x && out.length < 8; x = up(x)) out.unshift(name(x)); return out.join('/') }
+  }
+  return { call, pages, folders }
 }
 const sources: Record<string, From> = {
   async repository(source, token, before, _, say) {
@@ -80,15 +92,17 @@ const sources: Record<string, From> = {
       const got = await get(archive(path), { to: half, unpacked: true, max: Math.min(UNPACKED, room * 0.6), timeout: 60_000, headers: token ? { authorization: `Bearer ${token}` } : {}, says: n => { if (Date.now() - told > 1500) { told = Date.now(); say(`${Math.round(n / 1e6)} MB downloaded`) } } })
       if (got.status >= 400) throw new Error(got.status === 404 ? 'There is no such repository, or it is private: give a token that can read it' : `${url.hostname} answered ${got.status}`)
       const tar = open = openSync(half, 'r')
-      const files = entries((from, size) => { const x = new Uint8Array(size); for (let n = 0; n < size;) { const more = readSync(tar, x, n, size - n, from + n); if (!more) break; n += more } return x }, fstatSync(tar).size).map(x => ({ ...x, path: x.path.split('/').slice(1).join('/') }))
+      const files = entries((from, size) => { const x = new Uint8Array(size); for (let n = 0; n < size;) { const more = readSync(tar, x, n, size - n, from + n); if (!more) break; n += more } return x }, fstatSync(tar).size).map(x => ({ ...x, path: x.path.split('/').slice(1).join('/') })).filter(x => !isHidden(x.path))
+      // The same as a folder on someone's computer would be, unless it is a very large program.
+      const kept = (p: string) => isPage(p) || isImage(p) || isDocument(p) || NOTEBOOK.test(p), all = files.filter(f => !kept(f.path)).length <= CODE
       let revision = same
       if (!revision) { const hash = createHash('sha1'); for (const f of files) hash.update(f.path).update(await f.bytes()); revision = hash.digest('hex'); if (revision === before) return void close() }
       return { title: path, revision, paths: files.map(f => f.path), pages: (async function* () {
         try {
           for (const f of files) {
             if (isNote(f.path)) { if (f.size < LARGEST) yield { path: f.path, text: new TextDecoder().decode(await f.bytes()) } }
-            // Not what a program is made of.
-            else if ((isImage(f.path) || isDocument(f.path) || NOTEBOOK.test(f.path)) && f.size < LARGEST && !f.path.startsWith('.')) yield { path: f.path, file: { bytes: await f.bytes(), type: typeOf(f.path), name: named(f.path) } }
+            else if (isPage(f.path)) { if (f.size < 5e6) yield { path: f.path, ...htmlNote(f.path, new TextDecoder().decode(await f.bytes())) } }
+            else if ((all || kept(f.path)) && f.size < LARGEST) yield { path: f.path, file: { bytes: await f.bytes(), type: typeOf(f.path), name: named(f.path) } }
           }
         } finally { close() }
       })() }
@@ -111,7 +125,7 @@ const sources: Record<string, From> = {
           const got = at === 0 ? first : await get(queue[at], { accept: /html/ })
           if (got.status >= 400 || !got.text) continue
           const page = fromHtml(got.text, got.url); page.links.forEach(add); n++
-          yield { path: new URL(got.url).pathname, title: page.title, text: page.text, url: got.url }
+          yield { path: new URL(got.url).pathname, title: page.title, text: page.text, url: got.url, ...at === 0 ? { links: [...new Set(page.links)].filter(x => x.startsWith(origin)).slice(0, 300) } : {} }
         } catch (e) { log('website:', queue[at], (e as Error).message) }
         await wait(150)
       }
@@ -142,7 +156,7 @@ const sources: Record<string, From> = {
   },
   async notion(_, token, _before, stamp) {
     if (!token) throw new Error('Notion needs the token of an integration your pages are shared with')
-    const { call, pages } = notion(token)
+    const { call, pages, folders } = notion(token)
     const rich = (x: any[] = []) => x.map(t => { let s = t.plain_text ?? ''; const a = t.annotations ?? {}; if (a.code) s = `\`${s}\``; if (a.bold) s = `**${s}**`; if (a.italic) s = `*${s}*`; return t.href ? `[${s}](${t.href})` : s }).join('')
     // Files that lie at Notion itself have an address for an hour: they are brought along.
     type Held = { path: string, name: string, url: string }
@@ -157,7 +171,7 @@ const sources: Record<string, From> = {
             if (x.type === 'file' && url) { const path = `${page}/${b.id}/${name}`; held.push({ path, name, url }); out.push(`![[${path}]]`) } else if (url) out.push(b.type === 'image' ? `![](${url})` : `[${name}](${url})`)
             if (said) out.push(`*${said}*`); continue
           }
-          const line = ({ heading_1: `# ${t}`, heading_2: `## ${t}`, heading_3: `### ${t}`, bulleted_list_item: `${pad}- ${t}`, numbered_list_item: `${pad}1. ${t}`, to_do: `${pad}- [${x.checked ? 'x' : ' '}] ${t}`, quote: `> ${t}`, callout: `> ${t}`, code: `\`\`\`${x.language ?? ''}\n${t}\n\`\`\``, divider: '---', child_page: `[[${x.title}]]`, equation: `$$${x.expression}$$`, bookmark: x.url, embed: x.url } as Record<string, string>)[b.type] ?? t
+          const line = ({ heading_1: `# ${t}`, heading_2: `## ${t}`, heading_3: `### ${t}`, bulleted_list_item: `${pad}- ${t}`, numbered_list_item: `${pad}1. ${t}`, to_do: `${pad}- [${x.checked ? 'x' : ' '}] ${t}`, quote: `> ${t}`, callout: `> ${t}`, code: `\`\`\`${x.language ?? ''}\n${t}\n\`\`\``, divider: '---', child_page: `[[${b.id}|${String(x.title).replace(/[\[\]|]/g, ' ')}]]`, child_database: `**${x.title}**`, equation: `$$${x.expression}$$`, bookmark: x.url, embed: x.url } as Record<string, string>)[b.type] ?? t
           if (line && !line.endsWith('()')) out.push(line)
           if (b.has_children && b.type !== 'child_page' && level < 4) out.push(await blocks(page, held, b.id, level + 1))
         }
@@ -167,15 +181,16 @@ const sources: Record<string, From> = {
     }
     const { all, more } = await pages(20_000), who = await call('/users/me').catch(() => undefined)
     if (!all.length) throw new Error('That integration sees no pages: in Notion, share pages with it first')
+    const folder = await folders(all).catch(() => () => '')
     return { title: who?.bot?.workspace_name || 'Notion', partial: more, pages: (async function* () {
       for (const p of all) {
         // Notion says when in whole minutes: what changed just now may change again without it showing.
         const edited = String(p.last_edited_time ?? ''), settled = Date.now() - Date.parse(edited) > 120_000
-        if (edited && stamp(p.id) === edited) { yield { path: p.id, same: true }; continue }
+        if (edited && stamp(p.id) === edited) { yield { path: p.id, same: true, folder: folder(p) }; continue }
         const properties = Object.values(p.properties ?? {}) as any[], title = rich(properties.find(x => x.type === 'title')?.title) || 'Untitled', held: Held[] = [], body = await blocks(p.id, held)
         for (const x of properties) if (x.type === 'files') for (const f of x.files ?? []) if (f.file?.url) held.push({ path: `${p.id}/${x.id}/${f.name}`, name: f.name, url: f.file.url })
-        yield { path: p.id, title, url: p.url, when: Date.parse(p.created_time), stamp: settled ? edited : '', text: body + held.filter(h => !body.includes(h.path)).map(h => `\n\n![[${h.path}]]`).join(''), tags: properties.filter(x => x.type === 'multi_select').flatMap(x => x.multi_select.map((t: any) => t.name)) }
-        for (const h of held) try { const got = await get(h.url, { max: LARGEST, timeout: 30_000 }); if (got.status < 400) yield { path: h.path, when: Date.parse(p.created_time), file: { bytes: got.body, type: typeOf(h.name, (got.headers['content-type'] ?? '').split(';')[0]), name: h.name } } } catch (e) { log('notion:', (e as Error).message); yield { path: h.path, same: true } }
+        yield { path: p.id, title, url: p.url, folder: folder(p), when: Date.parse(p.created_time), stamp: settled ? edited : '', text: body + held.filter(h => !body.includes(h.path)).map(h => `\n\n![[${h.path}]]`).join(''), tags: properties.filter(x => x.type === 'multi_select').flatMap(x => x.multi_select.map((t: any) => t.name)) }
+        for (const h of held) try { const got = await get(h.url, { max: LARGEST, timeout: 30_000 }); if (got.status < 400) yield { path: h.path, folder: [folder(p), title.replaceAll('/', ' ')].filter(Boolean).join('/'), when: Date.parse(p.created_time), file: { bytes: got.body, type: typeOf(h.name, (got.headers['content-type'] ?? '').split(';')[0]), name: h.name } } } catch (e) { log('notion:', (e as Error).message); yield { path: h.path, same: true } }
       }
     })(), gone: async path => { if (path.includes('/')) return true; try { const p = await call('/pages/' + path); return !!(p.archived || p.in_trash) } catch (e) { return (e as any).status === 404 } } }
   },
@@ -224,7 +239,7 @@ export function write(pages: Pages, page: Page): boolean {
   const here = `${pages.at}/pages/${pages.id(page.path, body)}`, before = was(here), list: Commit[] = []
   const title = page.file?.name || page.title || parsed!.title, titles = value(here + '/title')
   if (!titles.length || ((before.title === undefined || titles.includes(before.title)) && !titles.includes(title))) list.push(graph.set(here + '/title', title))
-  list.push(...commits(graph, here, { path: page.path, url: page.url, when: parsed ? dated(title, parsed.fields, page) : page.when || undefined }))
+  list.push(...commits(graph, here, { path: page.path, url: page.url, folder: page.folder || undefined, when: parsed ? dated(title, parsed.fields, page) : page.when || undefined }))
   if (page.file) {
     list.push(...commits(graph, here + '/content', { file: { file: store.save(page.file.bytes), name: page.file.name, type: page.file.type, size: page.file.bytes.length } }), ...commits(graph, here, { from: { title, ...page.stamp ? { stamp: page.stamp } : {} } }))
     if (list.length) store.commit(...list)
@@ -238,7 +253,7 @@ export function write(pages: Pages, page: Page): boolean {
   for (const t of tags) if (!before.tags?.includes(t) && !graph.at(here + '/tags').some(e => e.value === t)) list.push({ ...graph.add(here + '/tags', t), who: owner })
   for (const t of before.tags ?? []) if (!tags.includes(t) && graph.at(here + '/tags').some(e => e.value === t)) list.push(graph.remove(here + '/tags', t))
   const changed = list.length > 0
-  list.push(...commits(graph, here, { from: { text: now, title, tags, ...page.stamp ? { stamp: page.stamp } : {} } }))
+  list.push(...commits(graph, here, { from: { text: now, title, tags, ...page.links ? { links: page.links } : {}, ...page.stamp ? { stamp: page.stamp } : {} } }))
   if (list.length) store.commit(...list)
   return changed
 }
@@ -251,17 +266,14 @@ async function leave(pages: Pages, seen: Set<string>, sure: boolean, gone?: (pat
   if (some.length) store.commit(...some.map(id => graph.drop(`${pages.at}/pages/${id}`)))
   return some.length > 0
 }
-/** `[[links]]` between pages become references. */
+/** What leads from one page to another becomes a reference, however it was written. */
 export function link(at: string) {
-  const names = new Map<string, string>(), pages = graph.children(at + '/pages')
-  for (const id of pages) {
-    const path = value(`${at}/pages/${id}/path`)[0] ?? '', title = value(`${at}/pages/${id}/title`)[0] ?? ''
-    for (const x of [title, path, path.replace(/\.\w+$/, ''), path.split('/').pop()!, path.split('/').pop()!.replace(/\.\w+$/, '')]) if (x && !names.has(x.toLowerCase())) names.set(x.toLowerCase(), id)
-  }
+  const pages = graph.children(at + '/pages'), one = (id: string, k: string) => value(`${at}/pages/${id}/${k}`)[0] ?? ''
+  const find = finder(pages.map(id => ({ id, path: one(id, 'path'), title: one(id, 'title'), url: one(id, 'url') })), value(at + '/kind')[0] === 'repository' ? value(at + '/url')[0] : '')
   const list: Commit[] = [], shown = new Set<string>()
   for (const id of pages) {
     const here = `${at}/pages/${id}`, want = new Set<string>()
-    for (const x of parse('', value(here + '/content/text')[0] ?? '').links) { const to = names.get(x.toLowerCase()) ?? names.get(x.split('/').pop()!.toLowerCase()); if (to && to !== id) want.add(`${at}/pages/${to}`) }
+    for (const x of [...parse('', value(here + '/content/text')[0] ?? '').links, ...was(here).links ?? []]) { const to = find(x, one(id, 'path')); if (to && to !== id) want.add(`${at}/pages/${to}`) }
     for (const x of want) shown.add(x)
     for (const e of graph.at(here + '/links')) { const to = (e.value as any)?.['@']; if (!want.delete(to)) list.push(graph.remove(here + '/links', e.value)) }
     for (const to of want) list.push(graph.add(here + '/links', ref(to)))
@@ -273,12 +285,12 @@ export function link(at: string) {
 
 /** `topics` when its notes are to be put in topics; `asked` when someone waits for it, and it isn't only being kept up to date. */
 async function run(at: string, topics: boolean, asked: boolean, sure = false) {
-  const it = ray(at), kind = text(it.kind.one), owner = at.split('/')[0], id = at.split('/').pop()!; let said = false
+  const it = ray(at), kind = text(it.kind.one), owner = at.split('/')[0], id = at.split('/').pop()!, old = it.reads.one !== READS; let said = false
   const say = (n: number) => { if (!said) { said = true; it.status.set('importing') } it.doing.set(`${n} looked at`) }
   looked.set(at, Date.now()); if (asked) { said = true; it.status.set('importing') }
   try {
     let pages = new Pages(at), changed = 0
-    const got = await sources[kind](text(it.url.one), graph.at(`${owner}/secret/${id}`).one?.value as string | undefined, text(it.revision.one), path => pages.stamp(path), x => { if (graph.has(at + '/kind')) it.doing.set(x) })
+    const got = await sources[kind](text(it.url.one), graph.at(`${owner}/secret/${id}`).one?.value as string | undefined, old ? '' : text(it.revision.one), path => pages.stamp(path), x => { if (graph.has(at + '/kind')) it.doing.set(x) })
     if (got) {
       if (!it.title.one) it.title.set(got.title)
       if (got.paths) pages = new Pages(at, got.paths)
@@ -286,6 +298,7 @@ async function run(at: string, topics: boolean, asked: boolean, sure = false) {
       for await (const page of got.pages) {
         if (!graph.has(at + '/kind')) return // removed meanwhile
         seen.add(page.path); n++; if (page.same) for (const x of pages.below(page.path)) seen.add(x)
+        const had = page.same && page.folder && pages.known(page.path); if (had && value(`${at}/pages/${had}/folder`)[0] !== page.folder) { store.commit(graph.set(`${at}/pages/${had}/folder`, page.folder!)); changed++ }
          if (!page.same && write(pages, page)) { changed++; if (!said) say(n) }
         if (n % 10 === 0) { if (said) say(n); await new Promise(f => setImmediate(f)) }
       }
@@ -293,16 +306,16 @@ async function run(at: string, topics: boolean, asked: boolean, sure = false) {
       if (got.revision && it.revision.one !== got.revision) it.revision.set(got.revision)
     }
     if (it.error.one !== undefined) it.error.remove()
-    if (changed || topics) await finish(at, topics); else if (said || Date.now() - Number(it.synced.one ?? 0) > 36e5) done(at)
+    if (changed || topics || old) await finish(at, topics, old); else if (said || Date.now() - Number(it.synced.one ?? 0) > 36e5) done(at)
   } catch (e) { if (!graph.has(at + '/kind')) return; it.status.set('failed'); it.error.set((e as Error).message); it.doing.remove() }
 }
 const done = (at: string) => { const it = ray(at); if (it.status.one !== 'done') it.status.set('done'); if (it.doing.one !== undefined) it.doing.remove(); it.synced.set(Date.now()) }
-async function finish(at: string, topics: boolean) {
+async function finish(at: string, topics: boolean, anew = false) {
   const it = ray(at)
-  it.status.set('linking'); link(at)
+  it.status.set('linking'); link(at); if (it.reads.one !== READS) it.reads.set(READS)
   it.count.set(graph.children(at + '/pages').filter(id => !isPart(value(`${at}/pages/${id}/path`)[0] ?? '', graph.at(`${at}/pages/${id}/loose`).one?.value)).length)
   // New notes go where they belong in the topics there are.
-  if (topics || graph.children(at + '/topics').length) { it.status.set('thinking'); it.doing.set('Reading the files'); await read(); await organise(at, false, x => it.doing.set(x)) }
+  if (topics || graph.children(at + '/topics').length) { it.status.set('thinking'); it.doing.set('Reading the files'); await read(); await organise(at, false, x => it.doing.set(x), anew) }
   done(at)
 }
 
@@ -386,7 +399,7 @@ can({
     let n = 0
     for (const x of (Array.isArray(a.pages) ? a.pages : []).slice(0, 2000)) {
       const path = text(x.path, 1000), stamp = text(x.stamp, 100); if (!now.files.has(path)) continue
-      const html = /\.html?$/i.test(path) ? fromHtml(text(x.text, 5e6)) : undefined
+      const html = !isNote(path) && isPage(path) ? htmlNote(path, text(x.text, 5e6)) : undefined
       if (!isPage(path)) { const here = `${at}/pages/${now.pages.id(path)}`, name = path.split('/').pop()!; store.commit(...commits(graph, here, { title: name, path, when: Number(stamp.split(':')[0]) || undefined, from: { title: name, stamp } })); now.changed++ }
       else if (write(now.pages, { path, stamp, title: html?.title || undefined, when: Number(stamp.split(':')[0]) || undefined, text: html?.text ?? text(x.text, 5e6) })) now.changed++
       if (++n % 50 === 0) await new Promise(f => setImmediate(f))
@@ -411,14 +424,16 @@ can({
     return null
   },
 })
-const BUSY = new Set(['importing', 'linking', 'thinking']), isPage = (path: string) => isNote(path) || /\.html?$/i.test(path)
+const BUSY = new Set(['importing', 'linking', 'thinking'])
 
 /** What lives elsewhere is looked at again, as often as that costs little. */
 const EVERY: Record<string, number> = { notion: 10 * 6e4, repository: 36e5, feed: 3 * 36e5, website: 864e5 }, looked = new Map<string, number>()
 const look = () => {
   for (const player of graph.children('')) for (const at of imports(player, kind => Object.hasOwn(sources, kind))) {
-    const kind = value(at + '/kind')[0], failed = value(at + '/status')[0] === 'failed', last = looked.get(at) ?? (failed ? 0 : Number(graph.at(at + '/synced').one?.value ?? 0))
-    if (Date.now() - last > Math.max(EVERY[kind], failed ? 6 * 36e5 : 0)) { looked.set(at, Date.now()); void inLine('import ' + player, () => run(at, false, false)) }
+    const old = graph.at(at + '/reads').one?.value !== READS, kind = value(at + '/kind')[0], failed = value(at + '/status')[0] === 'failed', last = looked.get(at) ?? (failed ? 0 : Number(graph.at(at + '/synced').one?.value ?? 0))
+    if (old && !looked.has(at) || Date.now() - last > Math.max(EVERY[kind], failed ? 6 * 36e5 : 0)) { looked.set(at, Date.now()); void inLine('import ' + player, () => run(at, false, false)) }
   }
+  // What is on someone's own computer can't be read from here: only what links to what.
+  for (const player of graph.children('')) for (const at of imports(player, kind => LOCAL.has(kind))) if (graph.at(at + '/reads').one?.value !== READS && value(at + '/status')[0] === 'done' && !reading.has(at)) void inLine('import ' + player, async () => { if (graph.has(at + '/kind')) { link(at); ray(at).reads.set(READS) } })
 }
 setTimeout(look, 5000).unref(); setInterval(look, 60_000).unref()

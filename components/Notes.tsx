@@ -2,6 +2,7 @@
 import { Fragment, useEffect, useRef, useState, useMemo } from 'react'
 import { fileUrl, pageUrl, type Import as ImportShape, type Note } from '../nexus/Nexus.ts'
 import { isPart, untitled } from '../nexus/notes.ts'
+import { finder, type Find } from '../nexus/links.ts'
 import { ago, Access, Edit, Go, Icon, Tags } from './ui.tsx'
 import { go, nexus, safe, travel, useLoaded, useRay, useRun, useVersion } from './client.ts'
 import { bring, canLink, dropped, files, link, links, look, unlink, type Found, isLoose } from './sync.ts'
@@ -90,26 +91,20 @@ export function ImportInfo({ at }: { at: string }) {
     {share && <Share at={at} close={() => setShare(false)} />}</>
 }
 /** What the notes of an import are called, from all that could be meant by a name to the note: one list for all that show one, made again only when a name changes. */
-const named = new Map<string, { names: Map<string, string>, sign: string }>()
-function namesIn(home: string): Map<string, string> {
-  const had = named.get(home); if (had) return had.names
-  const it = { names: new Map<string, string>(), sign: '' }; let soon: ReturnType<typeof setTimeout> | undefined; named.set(home, it)
+const named = new Map<string, { find: Find, sign: string }>()
+function namesIn(home: string): Find {
+  const had = named.get(home); if (had) return had.find
+  const it = { find: (() => undefined) as Find, sign: '' }; let soon: ReturnType<typeof setTimeout> | undefined; named.set(home, it)
   const build = () => {
-    soon = undefined; const g = nexus.graph, one = (at: string) => String(g.at(at).one?.value ?? '').toLowerCase(), all = g.children(home + '/pages').map(id => [`${home}/pages/${id}`, one(`${home}/pages/${id}/path`), one(`${home}/pages/${id}/title`)] as const), sign = JSON.stringify(all); if (sign === it.sign) return false
-    // The same name in more than one folder: the one that is named most exactly.
-    const best = new Map<string, number>(), names = new Map<string, string>(), say = (x: string, at: string, n: number) => { if (x && n > (best.get(x) ?? 0)) { best.set(x, n); names.set(x, at) } }
-    for (const [at, path, title] of all) for (const [x, n] of [[path, 4], [path.replace(/\.(md|markdown)$/, ''), 4]] as const) { say(x, at, n); for (let i = x.indexOf('/'); i >= 0; i = x.indexOf('/', i + 1)) say(x.slice(i + 1), at, 3); say(title, at, 1) }
-    it.names = names; it.sign = sign; return true
+    soon = undefined; const g = nexus.graph, one = (at: string) => String(g.at(at).one?.value ?? ''), source = one(home + '/kind') === 'repository' ? one(home + '/url') : '', all = g.children(home + '/pages').map(id => { const here = `${home}/pages/${id}`; return { id: here, path: one(here + '/path'), title: one(here + '/title'), url: one(here + '/url') } }), sign = JSON.stringify([source, all]); if (sign === it.sign) return false
+    it.find = finder(all, source); it.sign = sign; return true
   }
-  nexus.graph.follow(home, () => { soon ??= setTimeout(() => { if (build()) nexus.tell('names ' + home) }, 250) }); build(); return it.names
+  nexus.graph.follow(home, () => { soon ??= setTimeout(() => { if (build()) nexus.tell('names ' + home) }, 250) }); build(); return it.find
 }
-/** Links between notes, by the names they use for each other. */
+/** Links between notes, however they say each other. */
 export function useResolve(at: string): Resolve {
-  const home = at.includes('/notes/') ? at.split('/').slice(0, 3).join('/') : ''; useEffect(() => home ? nexus.watch(home, 3) as unknown as () => void : undefined, [home]); useVersion('~names ' + home); const names = home ? namesIn(home) : undefined
-  return useMemo(() => (name, image) => {
-    let x = name.replace(/^\.?\//, ''); try { x = decodeURIComponent(x) } catch {}
-    x = x.split('#')[0].toLowerCase(); const hit = names?.get(x) ?? names?.get(x.split('/').pop()!); return hit && (image ? fileUrl(hit + '/content/file') : pageUrl(hit))
-  }, [names])
+  const home = at.includes('/notes/') ? at.split('/').slice(0, 3).join('/') : ''; useEffect(() => home ? nexus.watch(home, 3) as unknown as () => void : undefined, [home]); useVersion('~names ' + home); const find = home ? namesIn(home) : undefined
+  return useMemo(() => (name, image) => { const hit = find?.(name, String(nexus.graph.at(at + '/path').one?.value ?? '')); return hit && (image ? fileUrl(hit + '/content/file') : pageUrl(hit)) }, [find, at])
 }
 /** A note as the file it would be. */
 const saveText = (title: string, text: string) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' })); a.download = `${title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'note'}.md`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000) }

@@ -87,6 +87,10 @@ function Inside({ at, open }: { at: string, open?: string }) {
   // Seen another way: all of it, as it is then.
   const way = field?.way ?? 'placed', seenAs = useRef(way); useEffect(() => { if (seenAs.current !== way) { seenAs.current = way; if (placed.current) fly(landing()) } }, [way])
   // The middle is there first; once it is known who is around it, all of them.
+  // Something that was still coming in is seen whole once it is all there, unless one is looking around in it already.
+  const doing = vault ? String(nexus.graph.at(at + '/status').one?.value ?? '') : '', working = !!DOING[doing] && doing !== 'failed', worked = useRef<boolean>(undefined), looking = useRef(false)
+  useEffect(() => { const e = box.current!, on = () => { looking.current = true }; for (const x of ['wheel', 'pointerdown']) e.addEventListener(x, on, { capture: true, passive: true }); return () => { for (const x of ['wheel', 'pointerdown']) e.removeEventListener(x, on, true) } }, [])
+  useEffect(() => { if (!doing) return; const before = worked.current; worked.current = working; if (working && before === false) looking.current = true; if (!working && before && !looking.current && !open) fly(landing()) }, [doing])
   const around_ = at !== '' || !!home.map, alone = useRef(!around_); useEffect(() => { if (around_ && alone.current) { alone.current = false; if (!open) fly(landing()) } }, [around_])
   // Pictures of what is large on the screen are asked for as large as that.
   useEffect(() => { nearness.z = c.z; nexus.tell('zoom') }, [Math.round(Math.log2(c.z) * 2)])

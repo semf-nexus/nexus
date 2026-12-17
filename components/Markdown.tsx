@@ -21,7 +21,7 @@ export function inline(text: string, resolve?: Resolve, depth = 0): ReactNode[] 
     if (m[2] !== undefined) out.push(<code key={key}>{m[2].trim()}</code>)
     else if (image !== undefined) { const src = /^https?:/.test(image) ? safe(image) : resolve?.(image, true); out.push(src && !/^https?:/.test(image) && !isImage(image) && src.endsWith('/content/file') ? <Shown key={key} at={decodeURIComponent(src.slice('/file/'.length))} /> : src ? <img key={key} src={src} alt={m[6] ?? ''} loading="lazy" referrerPolicy="no-referrer" draggable={false} /> : <span key={key} className="unknown">[{m[6] || image}]</span>) }
     else if (to !== undefined) {
-      const label = m[4] !== undefined ? m[5] ?? m[4] : m[8] !== undefined ? more(m[8]) : m[10], outside = /^(https?|mailto):/.test(to), href = outside ? safe(to) : resolve?.(to, false)
+      const label = m[4] !== undefined ? m[5] ?? m[4] : m[8] !== undefined ? more(m[8]) : m[10], own = resolve?.(to, false), outside = !own && /^(https?|mailto):/.test(to), href = own ?? (outside ? safe(to) : undefined)
       out.push(href ? outside ? <a key={key} href={href} target="_blank" rel="noopener noreferrer">{label}</a> : <Go key={key} to={href}>{label}</Go> : <span key={key} className="unknown">{label}</span>)
     }
     else if (m[11] ?? m[12]) out.push(<strong key={key}>{more(m[11] ?? m[12])}</strong>)

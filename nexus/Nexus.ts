@@ -67,6 +67,8 @@ export type Import = {
   status: string, error: string, count: number, revision: string
   /** What is being done, in words; when it was last the same as where it came from; how many notes that no longer has, when so many are gone that it is asked about. */
   doing: string, synced: number, missing: number
+  /** Which way of reading it made it what it is: with another one it is read again. */
+  reads: number
   /** The folder on someone's computer it is kept the same as. */
   folder: string
   /** How it is best seen, and why: decided by what is in it. Whoever looks can choose otherwise, for themselves. */
@@ -84,12 +86,14 @@ export type Note = {
   from: From
   /** The topic it is in, and how telling it is for it: the most comes first. */
   in: Ref, n: number
+  /** What it was kept in, when its path doesn't say. */
+  folder: string
   /** The note it is a detail of: it lies around that one, smaller. */
   up: Ref
   /** When it is of. */
   when: number
 }
-export type From = { text?: string, title?: string, tags?: string[], stamp?: string }
+export type From = { links?: string[], text?: string, title?: string, tags?: string[], stamp?: string }
 
 export type Reading = {
   title: string, by: string, kind: 'book' | 'paper' | 'post' | 'video', url: string, image: string

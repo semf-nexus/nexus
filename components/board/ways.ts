@@ -4,6 +4,7 @@
 // about, nearer what they are called, and near enough the things themselves.
 import type { Graph } from '../../ray/Graph.ts'
 import { isPart } from '../../nexus/notes.ts'
+import { folderOf } from '../../nexus/links.ts'
 import { ending } from '../../nexus/files.ts'
 import type { Box, Point, View } from './geometry.ts'
 
@@ -22,7 +23,7 @@ export function notes(g: Graph, at: string): { things: Thing[], topics: Topic[] 
   const things: Thing[] = []
   for (const id of g.children(at + '/pages')) {
     const here = `${at}/pages/${id}`, path = str(one(g, here + '/path')), title = str(one(g, here + '/title')); if (!title || isPart(path, one(g, here + '/loose'))) continue; const sheet = ['pdf', 'epub', 'djvu', 'mobi', 'azw3', 'ps'].includes(ending(path))
-    things.push({ id, title, up: str((one(g, here + '/up') as any)?.['@']).split('/').pop() || undefined, ...sheet ? { w: 200, h: 270 } : { w: 280, h: 200 }, kind: 'note', group: str((one(g, here + '/in') as any)?.['@']).split('/').pop() || undefined, folder: path.includes('/') ? path.slice(0, path.lastIndexOf('/')).replace(/^\//, '') : '', when: Number(one(g, here + '/when')) || 0, rank: Number(one(g, here + '/n') ?? 1e3), links: g.at(here + '/links').map(e => str((e.value as any)?.['@']).split('/').pop()!).values.slice() })
+    things.push({ id, title, up: str((one(g, here + '/up') as any)?.['@']).split('/').pop() || undefined, ...sheet ? { w: 200, h: 270 } : { w: 280, h: 200 }, kind: 'note', group: str((one(g, here + '/in') as any)?.['@']).split('/').pop() || undefined, folder: folderOf(path, str(one(g, here + '/folder'))), when: Number(one(g, here + '/when')) || 0, rank: Number(one(g, here + '/n') ?? 1e3), links: g.at(here + '/links').map(e => str((e.value as any)?.['@']).split('/').pop()!).values.slice() })
   }
   const topics = g.children(at + '/topics').map(id => { const t = `${at}/topics/${id}`; return { id, title: str(one(g, t + '/title')), about: str(one(g, t + '/about')), up: str((one(g, t + '/in') as any)?.['@']).split('/').pop() || undefined, n: Number(one(g, t + '/n')) || 0, kind: str(one(g, t + '/kind')) || undefined } }).filter(t => t.title)
   return { things, topics }

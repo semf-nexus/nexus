@@ -18,7 +18,9 @@ export function parse(path: string, source: string): Parsed {
   const prose = text.replace(/```[\s\S]*?```|`[^`\n]*`/g, '')
   for (const m of prose.matchAll(/(?:^|[\s(])#([\p{L}_][\p{L}\p{N}_\/-]*)/gu)) tags.push(tag(m[1]))
   const links = [...prose.matchAll(/!?\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g)].map(m => m[1].trim())
-  for (const m of prose.matchAll(/\]\((?!https?:|#|mailto:)([^)\s]+\.\w{1,8})(?:#[^)]*)?\)/g)) { try { links.push(decodeURIComponent(m[1])) } catch { links.push(m[1]) } }
+  // However else it can be written: `[](path)`, `[]: path`, html, org, or just an address.
+  for (const re of [/\]\(\s*(?:<([^>\n]+)>|((?:[^()\s<>]|\([^()\s]*\))+))/g, /^ {0,3}\[[^\]^][^\]]*\]:\s*<?([^\s>]+)/gm, /<(?:a|img|source|iframe|video|audio)\b[^>]*?\s(?:href|src)\s*=\s*["']([^"'\n]+)["']/gi, /\[\[(?:file:)?([^\]\n]+)\]\[[^\]\n]*\]\]/g, /(?<![("'=\w])(https?:\/\/[^\s<>"'`\])]+)/g])
+    for (const m of prose.matchAll(re)) { const x = (m[1] ?? m[2]).replace(/[.,;:!?]+$/, ''); if (x && x[0] !== '#' && !/^(mailto|tel|data|javascript):/i.test(x)) links.push(x) }
   const file = path.split('/').pop()!.replace(/\.(md|markdown|mdx|txt|org|rst)$/i, '').replace(/ [0-9a-f]{32}$/, '')
   const heading = /^#\s+(.+)$/m.exec(text.slice(0, 600))?.[1]
   return { title: (fields.title || (/^(readme|index|untitled)$/i.test(file) ? heading : '') || file || 'Untitled').slice(0, 300), text: text.trim(), tags: [...new Set(tags.filter(Boolean))].slice(0, 40), links: [...new Set(links)], fields }
@@ -34,6 +36,9 @@ export function mark(text: string): string {
 export const isImage = (path: string) => /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(path)
 /** Only a part of the note that shows it. */
 export const isPart = (path: string, loose: unknown) => isImage(path) && loose !== true
+/** What isn't anyone's to read: hidden files, and what programs were made with. */
+export const isHidden = (path: string) => path.split('/').some(x => /^(\.|~\$|desktop\.ini$|thumbs\.db$)/i.test(x) || x === 'node_modules' || x === '__MACOSX')
+export const isPage = (path: string) => isNote(path) || /\.html?$/i.test(path)
 export const isNote = (path: string) => /\.(md|markdown|mdx|txt|org|rst)$/i.test(path) && !/(^|\/)(\.|node_modules\/|__MACOSX)/.test(path)
 
 /** A page of a website, or an exported one, as markdown. */
@@ -54,6 +59,8 @@ export function fromHtml(html: string, base = ''): { title: string, text: string
   return { title, links, about: meta('og:description') || meta('description'), image: absolute(meta('og:image')), site: meta('og:site_name'),
     text: unescape(body).replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim() }
 }
+/** A web page kept as a file, as a note. What it leads to is said from where everything in it was kept. */
+export function htmlNote(path: string, source: string) { const base = 'https://kept.invalid/', x = fromHtml(source, base + path.split('/').map(encodeURIComponent).join('/')); return { title: x.title || undefined, text: x.text.replaceAll(base, '/') } }
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', eacute: 'é', copy: '©' }
 export const unescape = (x: string) => x.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (all, d, h, n) => { const c = d ? +d : h ? parseInt(h, 16) : -1; return c >= 0 ? c <= 0x10ffff ? String.fromCodePoint(c) : '' : NAMED[n] ?? all })
 
