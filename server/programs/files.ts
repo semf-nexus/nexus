@@ -19,7 +19,7 @@ const fileAt = (at: string) => { const x = graph.at(at).one?.value as File | und
 // ---- Pages as pictures, when the server has poppler's tools. Without, a browser shows a PDF its own way. ----
 const folder = join(config.data, 'pages'), STEPS = [200, 480, 1000, 2000, 3200]
 let tool: Promise<boolean> | undefined
-const drawing = () => tool ??= run('pdftoppm', ['-v'], { timeout: 5000 }).then(() => true, () => { log('pages of PDFs are shown by the browser: install poppler-utils to have pictures of them'); return false })
+const drawing = () => tool ??= run('pdftoppm', ['-v'], { timeout: 5000 }).then(() => true, () => { log('PDFs: install poppler-utils (apt install poppler-utils) and start again to see their pages. Until then a computer shows them its own way, and a phone only their words'); return false })
 /** A page of a PDF as a picture about so wide. Made once, by a program of its own that is stopped when it takes long. */
 export async function page(hash: string, n: number, wide: number): Promise<string | undefined> {
   if (!store.has(hash) || !(n >= 1 && n <= 20000) || !await drawing()) return
@@ -46,6 +46,7 @@ async function look(at: string) {
     const path = join(config.data, 'files', f.file), got = await inside(path, f.name, type)
     Object.assign(about, got?.about); words = got?.words ?? ''
     if (got?.cover) cover = { file: store.save(got.cover.bytes), name: got.cover.name, type: got.cover.type, size: got.cover.bytes.length }
+    if (type === 'application/pdf' && await drawing()) about.tried = true
     if (type === 'application/pdf' && await page(f.file, 1, 480)) { about.drawn = true; if (!about.pages) about.pages = Number(/Pages:\s+(\d+)/.exec((await run('pdfinfo', [path], { timeout: 10_000 }).catch(() => ({ stdout: '' }))).stdout)?.[1]) || undefined }
   }
   if (fileAt(at)?.file !== f.file) return // Another one by now.
@@ -60,7 +61,8 @@ export const read = async () => { for (let now; now !== last;) { now = last; awa
 const known = (at: string) => (graph.at(at + '/about').one?.value as FileAbout | undefined)?.of
 store.follow(c => { if (c.at.endsWith('/file') && c.add?.some(x => (x.value as any)?.file)) { const f = fileAt(c.at); if (f && known(c.at) !== f.file) soon(c.at) } })
 // Those that were here before anything read them.
-setTimeout(() => { const walk = (at: string) => { for (const x of graph.children(at)) { const here = at ? `${at}/${x}` : x; if (x === 'file' && fileAt(here)) { if (!known(here)) soon(here) } else if (x !== 'secret' && x !== 'discord') walk(here) } }; walk('') }, 4000).unref()
+const undrawn = (at: string) => { const x = graph.at(at + '/about').one?.value as FileAbout | undefined, f = fileAt(at); return !!x && !x.drawn && !x.tried && !!f && typeOf(String(f.name), String(f.type)) === 'application/pdf' }
+setTimeout(async () => { const can_ = await drawing(); const walk = (at: string) => { for (const x of graph.children(at)) { const here = at ? `${at}/${x}` : x; if (x === 'file' && fileAt(here)) { if (!known(here) || undrawn(here) && can_) soon(here) } else if (x !== 'secret' && x !== 'discord') walk(here) } }; walk('') }, 4000).unref()
 
 // ---- Papers one reads ----
 const PDF = 60e6

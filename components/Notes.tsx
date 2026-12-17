@@ -4,11 +4,12 @@ import { fileUrl, pageUrl, type Import as ImportShape, type Note } from '../nexu
 import { isPart, untitled } from '../nexus/notes.ts'
 import { ago, Access, Edit, Go, Icon, Tags } from './ui.tsx'
 import { go, nexus, safe, travel, useLoaded, useRay, useRun, useVersion } from './client.ts'
-import { bring, canLink, dropped, files, link, links, look, unlink, type Found } from './sync.ts'
+import { bring, canLink, dropped, files, link, links, look, unlink, type Found, isLoose } from './sync.ts'
 import { Markdown, type Resolve } from './Markdown.tsx'
 import { Messages } from './Discord.tsx'
 import { Share } from './Share.tsx'
 import { FileView } from './Files.tsx'
+import { typeOf } from '../nexus/files.ts'
 import { laid, see } from './board/spaces.ts'
 import { finding, WAYS } from './board/ways.ts'
 import { hue } from './board/Field.tsx'
@@ -19,7 +20,7 @@ const KINDS: Record<string, { name: string, about: string, ask?: string, token?:
   notion: { name: 'Notion', about: 'Directly, or an export', token: 'Integration token', hint: 'In Notion: Settings → Connections → Develop integrations, make an internal one, and add it to the pages to import (··· → Connections). What changes there changes here within ten minutes. Or export as “Markdown & CSV” and choose the .zip under Files.' },
   website: { name: 'Website', about: 'All of its pages', ask: 'https://…', hint: 'Up to 200 pages, following its links and respecting its robots.txt. Looked at again daily. To only show a site, paste its address on a board.' },
   feed: { name: 'Blog or feed', about: 'RSS: Substack, Medium, …', ask: 'https://…', hint: 'New posts are added within hours.' },
-  files: { name: 'Files', about: '.md, .txt, .html, or a .zip', files: 'files', hint: 'Any number of notes, or a .zip of them: a Notion, Logseq, Bear or Roam export.' },
+  files: { name: 'Files', about: 'Onto the board you are at', files: 'files', hint: 'Notes, PDFs, ebooks, images, anything: they are put on the board you are at. A .zip (a Notion, Logseq, Bear or Roam export), or more than a hundred at once, becomes a Space of its own.' },
 }
 const LINKED = 'It stays linked: what you change in Obsidian changes here by itself while this site is open in this browser, and is caught up with when you come back. Your vault itself is only read, never written to. A vault on GitHub can be linked as a repository instead: that also goes on while you are away.'
 const UNLINKED = 'This browser can read a folder only once. Choose it again to bring it up to date, or use Chrome or Edge to keep it linked. A vault on GitHub can be linked as a repository, and then stays up to date by itself.'
@@ -30,6 +31,9 @@ export function Import({ at, close, given }: { at: string, close: () => void, gi
   useRay(at + '/notes', 2)
   const done = (x: { at: string, had?: boolean, changed?: number }) => { setBusy(''); close(); if (x.had) nexus.say(x.changed ? 'You had this already: it is brought up to date' : 'You had this already, and nothing changed'); go('/' + x.at) }, fail = (e: Error) => { setBusy(''); if (e.name !== 'AbortError') nexus.say(e.message) }
   const start = (found: Found[], as = kind) => {
+    if (isLoose(found)) {
+      setBusy('Reading…'); return void Promise.all(found.map(async f => { const b = await f.file(); return new File([b], f.path, { type: typeOf(f.path, b.type) }) })).then(all => { setBusy(''); close(); if (travel.put) return travel.put(all); travel.waiting = all; go('/' + at) }, fail)
+    }
     const tops = new Set(found.map(f => f.path.split('/')[0])), folder = tops.size === 1 && found.some(f => f.path.includes('/')) ? [...tops][0] : found.length === 1 ? found[0].path.replace(/\.\w+$/, '') : 'Files', strip = found.every(f => f.path.startsWith(folder + '/')), zip = found.some(f => /\.zip$/i.test(f.path))
     setBusy('Reading…'); bring(as === 'obsidian' ? 'obsidian' : 'files', folder, strip ? found.map(f => ({ ...f, path: f.path.slice(folder.length + 1) })) : found, { topics, whole: strip || zip && found.length === 1, say: setBusy }).then(done, fail)
   }

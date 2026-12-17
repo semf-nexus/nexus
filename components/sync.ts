@@ -30,8 +30,12 @@ export async function dropped(data: DataTransfer): Promise<{ found: Found[], fol
   for (const x of entries) await walk(x)
   return { found: out }
 }
+/** As many as still lie next to each other on a board. */
+export const MANY = 100
+/** Files by themselves belong where one is; a folder or an export is something of its own. */
+export const isLoose = (found: Found[]) => found.length > 0 && found.length <= MANY && found.every(f => !f.path.includes('/') && !/\.zip$/i.test(f.path))
 /** Whether files are something to import, rather than to put on a board one by one. */
-export const isMany = (data: DataTransfer) => [...data.items].some(x => x.webkitGetAsEntry?.()?.isDirectory) || [...data.files].some(f => /\.zip$/i.test(f.name)) || [...data.files].filter(f => isNote(f.name)).length > 5
+export const isMany = (data: DataTransfer) => [...data.items].some(x => x.webkitGetAsEntry?.()?.isDirectory) || [...data.files].some(f => /\.zip$/i.test(f.name)) || [...data.files].length > MANY
 
 type How = { at?: string, topics?: boolean, whole: boolean, folder?: string, quiet?: boolean, sure?: boolean, say?: (x: string) => void }
 /** Makes an import the same as these files. The same ones again are the same import. */

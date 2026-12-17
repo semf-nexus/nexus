@@ -3,8 +3,9 @@
 import { commits, ref } from '../../ray/Ray.ts'
 import type { Commit, Value } from '../../ray/Graph.ts'
 import { typeOf } from '../../nexus/files.ts'
+import { fromHtml, isNote, parse } from '../../nexus/notes.ts'
 import { nexus, upload, uuid } from '../client.ts'
-import { around, bounds, isLine, touch, views, type Point, type View } from './geometry.ts'
+import { around, bounds, isLine, touch, views, type Box, type Point, type View } from './geometry.ts'
 
 import { derived, isBio, isPlayer, isProject, own } from './spaces.ts'
 
@@ -85,14 +86,34 @@ export function put(board: string, at: string, p: Point) {
   const of = kind === 'chat' ? { '@': parts.slice(0, 3).join('/'), ...parts[4] ? { from: parts[4] } : {}, count: 15 } : ref(kind === 'ref' ? parts[0] : at)
   return make(board, { kind: kind as string, of, x: p.x - Number(w) / 2, y: p.y - Number(h) / 2, w, h })
 }
-export async function drop(board: string, files: File[], p: Point) {
-  let i = 0
-  for (const file of files) {
-    const at = { x: p.x + i * 30, y: p.y + i++ * 30 }
-    if (/\.(md|markdown|txt)$/i.test(file.name)) { make(board, { kind: 'note', text: await file.text(), x: at.x - 160, y: at.y - 120, w: 320, h: 240 }); continue }
-    const type = typeOf(file.name, file.type); let w = 320, h = /^audio/.test(type) ? 100 : /^video/.test(type) ? 240 : 110; if (/pdf|epub|ebook|djvu|postscript/.test(type)) { w = 300; h = 424 } else if (/officedocument|opendocument|msword|^text/.test(type)) { w = 300; h = 360 }
-    if (file.type.startsWith('image/')) { const b = await createImageBitmap(file).catch(() => undefined); if (b) { const s = Math.min(1, 560 / Math.max(b.width, b.height)); w = b.width * s; h = b.height * s } else h = 240 }
-    const id = make(board, { kind: 'image', x: at.x - w / 2, y: at.y - h / 2, w, h })
-    try { await upload(`${board}/items/${id}/file`, file) } catch (e) { nexus.say((e as Error).message); remove(board, [id]) }
+type Dropped = { file: File, w: number, h: number, text?: string }
+async function sized(file: File): Promise<Dropped> {
+  if (isNote(file.name) || /\.html?$/i.test(file.name)) {
+    const said = await file.text(), x = isNote(file.name) ? parse(file.name, said) : fromHtml(said), title = x.title || file.name
+    return { file, w: 320, h: 240, text: (/^\s*#\s/.test(x.text) ? x.text : `# ${title}\n\n${x.text}`).slice(0, 1e6) }
   }
+  const type = typeOf(file.name, file.type)
+  if (type.startsWith('image/')) { const b = await createImageBitmap(file).catch(() => undefined); if (b) { const s = Math.min(1, 560 / Math.max(b.width, b.height)); return { file, w: b.width * s, h: b.height * s } } return { file, w: 320, h: 240 } }
+  if (/pdf|epub|ebook|djvu|postscript/.test(type)) return { file, w: 300, h: 424 }
+  if (/officedocument|opendocument|msword|^text/.test(type)) return { file, w: 300, h: 360 }
+  return { file, w: 320, h: /^audio/.test(type) ? 100 : /^video/.test(type) ? 240 : 110 }
+}
+/** The place nearest to where one looks with nothing there yet. */
+function room(board: string, p: Point, w: number, h: number): Point {
+  const all = views(g(), board).filter(v => !isLine(v)), free = (x: number, y: number) => !all.some(v => touch(v, { x: x - 20, y: y - 20, w: w + 40, h: h + 40 })), x = p.x - w / 2, y = p.y - h / 2
+  if (free(x, y)) return { x, y }
+  for (let ring = 1; ring < 60; ring++) for (let k = 0; k < 8 + ring * 4; k++) { const a = k / (8 + ring * 4) * 2 * Math.PI, to = { x: x + Math.cos(a) * ring * 90, y: y + Math.sin(a) * ring * 90 }; if (free(to.x, to.y)) return to }
+  const b = around(all)!; return { x: b.x, y: b.y + b.h + 40 }
+}
+/** Files, put here: side by side, as what they are. `free`: where there is room for them; `hidden`: for oneself only. */
+export async function drop(board: string, files: File[], p: Point, o: { free?: boolean, hidden?: boolean, there?: (ids: string[], box: Box) => void } = {}) {
+  const all: Dropped[] = []; for (const f of files) all.push(await sized(f))
+  const wide = Math.max(...all.map(x => x.w), Math.sqrt(all.reduce((s, x) => s + (x.w + 24) * (x.h + 24), 0)) * 1.4), spots: Point[] = []; let x = 0, y = 0, row = 0, w = 0
+  for (const f of all) { if (x && x + f.w > wide) { x = 0; y += row + 24; row = 0 } spots.push({ x, y }); x += f.w + 24; w = Math.max(w, x - 24); row = Math.max(row, f.h) }
+  const h = y + row, from = o.free ? room(board, p, w, h) : { x: p.x - w / 2, y: p.y - h / 2 }
+  // All of them at once: so taken back at once too.
+  const ids = all.map(() => uuid().slice(0, 12)), z = top(board)
+  nexus.commit(...ready(board), ...all.flatMap((f, i) => [...o.hidden ? [g().set(`${board}/items/${ids[i]}/.who`, '@none')] : [], ...commits(g(), `${board}/items/${ids[i]}`, { kind: f.text === undefined ? 'image' : 'note', ...f.text === undefined ? {} : { text: f.text }, x: from.x + spots[i].x, y: from.y + spots[i].y, w: f.w, h: f.h, z: z + i })]))
+  o.there?.(ids, { ...from, w, h })
+  for (const [i, f] of all.entries()) if (f.text === undefined) try { await upload(`${board}/items/${ids[i]}/file`, f.file) } catch (e) { nexus.say((e as Error).message); remove(board, [ids[i]]) }
 }

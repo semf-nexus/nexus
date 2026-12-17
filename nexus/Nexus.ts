@@ -8,7 +8,7 @@ export const NAME = process.env.NEXT_PUBLIC_NAME || 'Nexus'
 export type Each<T> = { [id: string]: T }
 export type File = { file: string, name: string, type: string, size: number, from?: string }
 /** What was read in a file: `of` which, how many pages (or chapters) and how large, whether there are pictures of them, and how much is written in it. */
-export type FileAbout = { of: string, pages?: number, w?: number, h?: number, drawn?: boolean, title?: string, by?: string, words?: number }
+export type FileAbout = { of: string, pages?: number, w?: number, h?: number, drawn?: boolean, tried?: boolean, title?: string, by?: string, words?: number }
 
 export type Player = {
   handle: string, name: string, about: string, avatar: string | File, sites: string

@@ -164,6 +164,8 @@ function Inside({ at, open }: { at: string, open?: string }) {
     points.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); pressed.current = { x: e.clientX, y: e.clientY, moved: false }; setMenu(undefined); flying.current++
     if (points.current.size > 1) { mode.current = undefined; over.current.clear(); rope.current = undefined; return again() }
     const p = here(e), id = el.closest('[data-id]')?.getAttribute('data-id') ?? small(p, el)
+    // What is being read scrolls under a finger, up and down; two fingers still come nearer.
+    const long = finger && active && id === active && el.closest('.scrolls'); if (long && long.scrollHeight > long.clientHeight + 2) { mode.current = undefined; return }
     if (editing) edit(undefined); if (active && id !== active) activate(undefined); if (typeof comment !== 'string') setComment(undefined)
     if (!control) (document.activeElement as HTMLElement | null)?.blur?.()
     if (e.button === 2) { if (id && !picked.has(id)) choose([id]); else if (!id) { const l = all.find(v => v.locked && within(v, p)); pick(new Set(l ? [l.id] : [])) } return }
@@ -263,15 +265,18 @@ function Inside({ at, open }: { at: string, open?: string }) {
     if (r) return fly(look(r, 1.15))
     if (!v) { if (may && tool === 'select') create('text', p, p); return }
     if (v.kind === 'space' || v.kind === 'panel' || (v.kind === 'note' && v.of)) { if (v.kind === 'panel') fly(read(v)); else visit(v, true); return }
-    if (['embed', 'chat', 'image', 'reading'].includes(v.kind) || !may) return activate(v.id)
+    if (['embed', 'chat', 'image', 'reading'].includes(v.kind) || !may) return use(v)
     if (v.kind === 'ref' && v.of) return go('/' + v.of)
     edit(v.id)
   }
+  /** Reading or playing it, where it is large enough for that. */
+  const use = (v: View) => { activate(v.id); if (v.w * cam.current.z < Math.min(size.w * 0.75, 420) && !(v.file && /^image\//.test(String(v.file.type)))) fly(read(v)) }
   const fold = () => { if (unfolded.at) unfold('') }
   /** Goes into or up to it, when that is what pressing it means. */
   function visit(v: View, meant: boolean): boolean {
     if (field?.spots.has(v.id) && v.w * cam.current.z < NEAR) { pick(new Set([v.id])); fly(look(v, Math.min(1.15 / (v.k ?? 1), 420 / v.w))); return true }
     if (v.kind === 'space' && v.of && meant) { enter(v, true); return true }
+    if (v.kind === 'image' && v.file && !/^image\//.test(String(v.file.type)) && meant) { use(v); return true }
     if (v.kind === 'panel' && v.text !== 'page' && v.w * cam.current.z < (at ? 200 : 260)) { fly(read(v)); return true }
     if (v.kind === 'note' && v.of && meant) { pick(new Set()); unfold(v.at); fly(read({ ...v, w: 700 * (v.k ?? 1), h: 900 * (v.k ?? 1) })); return true }
     return false
@@ -296,7 +301,7 @@ function Inside({ at, open }: { at: string, open?: string }) {
     if (cmd && may && k === 'd') { done(); return act.double() } if (cmd && may && k === 'g') { done(); return some.length ? act.group() : undefined } if (cmd || e.altKey) return
     if (k === ' ') { done(); held.current = true; return again() } if (k === '1' && e.shiftKey || k === '!') return fly(whole(edge)) ; if (k === '2' && ring || k === '@' && ring) return fly(whole(ring!))
     if (k === 'escape') { if (unfolded.at) return fold(); setMenu(undefined); setComment(undefined); activate(undefined); if (tool !== 'select') return setTool('select'); if (picked.size) return pick(new Set()); if (above !== undefined) leave(true); return }
-    if (k === 'enter' && some[0]) { done(); const v = some[0]; return v.kind === 'space' || v.of && v.kind === 'note' ? void visit(v, true) : may && !v.of && !['embed', 'image', 'draw', 'panel'].includes(v.kind) ? edit(v.id) : activate(v.id) }
+    if (k === 'enter' && some[0]) { done(); const v = some[0]; return v.kind === 'space' || v.of && v.kind === 'note' ? void visit(v, true) : may && !v.of && !['embed', 'image', 'draw', 'panel'].includes(v.kind) ? edit(v.id) : use(v) }
     if (!may) return
     if (k === 'delete' || k === 'backspace') { done(); return act.remove() } if (k === ']' || k === '[') return order(at, picked, k === ']')
     if (k.startsWith('arrow') && some.length) { done(); const n = (e.shiftKey ? 20 : 2) / Math.min(1, c.z), dx = k === 'arrowleft' ? -n : k === 'arrowright' ? n : 0, dy = k === 'arrowup' ? -n : k === 'arrowdown' ? n : 0, boxes = new Map(some.map(v => [v.id, v])); return change(at, some.filter(v => !v.locked).map(v => [v.id, isLine(v) ? { from: shift(v.from, dx, dy, boxes), to: shift(v.to, dx, dy, boxes) } as Fields : { x: v.x + dx, y: v.y + dy }])) }
@@ -320,6 +325,13 @@ function Inside({ at, open }: { at: string, open?: string }) {
   }, [])
 
   // ---- Drawn ----
+  // What is imported while one is here is put here.
+  useEffect(() => {
+    if (!may || !loaded || size.w < 2) return
+    const take = (files: File[]) => void drop(at, files, middle(), { free: true, hidden: !!person, there: (ids, b) => { setTool('select'); pick(new Set(ids)); fly(look(b, 1.15)); nexus.say(`${ids.length === 1 ? 'Added' : `${ids.length} files added`} to ${person ? 'your place. Only you can see ' + (ids.length === 1 ? 'it' : 'them') : `“${name}”`}`) } }).catch(e => nexus.say(e.message))
+    travel.put = take; const had = travel.waiting; if (had) { travel.waiting = undefined; take(had) }
+    return () => { if (travel.put === take) travel.put = undefined }
+  })
   const middle = () => world({ x: size.w / 2, y: size.h / 2 }), m = mode.current, crumbs = trail(at), panelled = some.some(v => v.kind === 'panel'), over__ = over_ ?? (field && picked.size === 1 ? [...picked][0] : undefined), lines = over__ && !field && m?.kind !== 'pan' ? relations(nexus.graph, at, over__) : [], lit = lines.length ? new Set([over__!, ...lines.flatMap(l => [l.from, l.to])]) : undefined, pointed = at === '' && over_ ? home.map?.nodes[home.index.get(over_) ?? -1] : undefined, zoomed = c.z * 10, people = [...nexus.people.values()].filter(p => p.at === at && Date.now() - p.seen < 60_000)
   const gap = 24 * 2 ** Math.round(Math.log2(1 / c.z)) * c.z, lined = some.length === 1 && isLine(some[0]) ? some[0] : undefined, styled = some.length ? some.filter(v => STYLED.some(() => ['text', 'sticky', 'rectangle', 'ellipse', 'diamond', 'draw', 'line', 'arrow', 'frame'].includes(v.kind))) : []
   const restyle = (k: string, x: string) => { setStyle(s => ({ ...s, [k]: x })); if (styled.length) change(at, styled.map(v => [v.id, { [k]: x }])) }
