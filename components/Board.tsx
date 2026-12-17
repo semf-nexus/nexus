@@ -265,6 +265,7 @@ function Inside({ at, open }: { at: string, open?: string }) {
   }
   keys.current = e => {
     if (document.querySelector('.veil') || (e.target as HTMLElement).closest?.('input:not([type=range], [type=checkbox], [type=file]), textarea, select')) return
+    if ((e.target as HTMLElement).matches?.('input') && !e.ctrlKey && !e.metaKey) return
     const k = e.key.toLowerCase(), cmd = e.ctrlKey || e.metaKey, done = () => e.preventDefault()
     if (cmd && k === 'z') { done(); return turn(!e.shiftKey) } if (cmd && k === 'y') { done(); return turn(false) } if (cmd && k === 'a') { done(); return act.all() }
     if (cmd && k === '0') { done(); return zoom(1 / c.z, { x: size.w / 2, y: size.h / 2 }) } if (cmd && (k === '=' || k === '+' || k === '-')) { done(); return zoom(k === '-' ? 0.8 : 1.25, { x: size.w / 2, y: size.h / 2 }) }

@@ -21,7 +21,10 @@ export function App() {
     if (/login=failed/.test(location.search)) { nexus.say('Logging in didn\'t work, try again'); step('/', true) }
     if (/login=taken/.test(location.search)) { nexus.say('That account belongs to someone else here'); step('/settings', true) }
     travel.show = setTool; travel.ask = setSearch; if (location.pathname === '/search') { setSearch(new URLSearchParams(location.search).get('q') ?? ''); step('/', true) }
-    const key = (e: KeyboardEvent) => { if (e.key === 'k' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); setSearch(x => x === undefined ? '' : undefined) } }; addEventListener('keydown', key)
+    const key = (e: KeyboardEvent) => { const cmd = e.metaKey || e.ctrlKey, writing = (e.target as HTMLElement).closest?.('input:not([type=range], [type=checkbox], [type=file]), textarea, select, [contenteditable]'), open = !!document.querySelector('[aria-label=Search][role=dialog]')
+      // Pressed again, the browser's own finding is what opens.
+      if (cmd && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'f') ? !open : e.key === '/' && !cmd && !writing && !document.querySelector('.veil')) { e.preventDefault(); setSearch('') } else if (cmd && e.key === 'k') { e.preventDefault(); setSearch(undefined) }
+    }; addEventListener('keydown', key)
     return () => { removeEventListener('hashchange', take); removeEventListener('keydown', key) }
   }, [])
   // The outermost Space, as this caller may see it, and again now and then.
@@ -32,13 +35,13 @@ export function App() {
   if (!ready || !path || (path.startsWith('/settings') && !known)) return null
   const place = route(path) ?? { board: '' }
   return <><Board key={place.board} at={place.board} open={place.open} />{path === '/welcome' ? <Welcome /> : me && (!place.board || place.board.split('/')[0] === me) && <div className="controls"><button className="btn" title="Settings" aria-label="Settings" onClick={() => setTool('settings')}><Icon name="settings" /></button><button className="btn main" onClick={() => setTool('import')}><Icon name="import" />Import</button></div>}
-    {tool && me && <Dialog wide title={tool === 'import' ? 'Import' : 'Settings'} close={() => setTool(undefined)}><div className="sheet">{tool === 'import' ? <Import at={me} close={() => setTool(undefined)} /> : <Settings />}</div></Dialog>}{search !== undefined && <SearchBox key={search} start={search} close={() => setSearch(undefined)} />}<Status /></>
+    {tool && me && <Dialog wide title={tool === 'import' ? 'Import' : 'Settings'} close={() => setTool(undefined)}><div className="sheet">{tool === 'import' ? <Import at={me} close={() => setTool(undefined)} /> : <Settings />}</div></Dialog>}{search !== undefined && <SearchBox key={search} start={search} here={place.board} close={() => setSearch(undefined)} />}<Status /></>
 }
 
 export function Top({ crumbs, children }: { crumbs?: React.ReactNode, children?: React.ReactNode }) {
   const me = useMe(), [login, setLogin] = useState(false)
   return <><header className="top"><Go to="/" className="mark" title="See everything"><img src="/logo/semf.white.svg" alt="SEMF" /><span className="word">{NAME}</span></Go><nav className="crumbs">{crumbs}</nav>
-    <div className="side">{children}<button className="btn bare" title="Search or ask (Ctrl K)" aria-label="Search or ask" onClick={() => travel.ask?.('')}><Icon name="search" /></button>
+    <div className="side">{children}<button className="btn bare" title="Search or ask (/ or Ctrl F)" aria-label="Search or ask" onClick={() => travel.ask?.('')}><Icon name="search" /></button>
       {me ? <Me me={me} /> : nexus.known && <button className="btn main" onClick={() => setLogin(true)}>Log in</button>}</div></header>
     {login && <Login close={() => setLogin(false)} />}</>
 }
