@@ -66,7 +66,7 @@ function Inside({ v, editing, active, done, level = 0, px, board }: Props) {
     case 'space': return v.of ? <Space at={v.of} v={v} level={level} px={px} /> : null
     case 'reading': return v.of ? <ReadingCard at={v.of} /> : null
     case 'ref': return v.of ? <RefCard at={v.of} /> : null
-    case 'chat': return v.of ? <div className="cardy" style={{ background: '#313338' }}>{px > 90 ? <div className={active ? 'in scrolls' : 'in'} style={{ padding: 0 }}><Chat at={v.of} from={v.chat?.from} count={v.chat?.count} /></div> : null}</div> : null
+    case 'chat': return v.of ? <div className="cardy" style={{ background: '#313338' }}>{px > 90 ? <Chat key={v.chat?.from} at={v.of} from={v.chat?.from} count={v.chat?.count} active={active} /> : null}</div> : null
     case 'question': return <div className="cardy" style={{ borderColor: 'rgba(24,168,186,.8)' }}><header><Icon name="question" /><div className="grow">{editing ? <Words {...{ v, editing, done }} style={{ height: 40 }} /> : v.text || <span className="dimmer">Double-click to ask</span>}</div></header><div className={'in' + (active ? ' scrolls' : '')}>{v.answer ? <Answered a={v.answer} q={v.text} /> : <span className="dimmer">{v.text ? 'Looking through what everyone who sees this may read…' : 'Its answer uses only what everyone who can see this board may read.'}</span>}</div></div>
   }
   return null

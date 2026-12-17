@@ -7,7 +7,7 @@ import { ago, Access, Edit, Go, Icon, Tags } from './ui.tsx'
 import { go, nexus, safe, travel, useLoaded, useRay, useRun, useVersion } from './client.ts'
 import { bring, canLink, dropped, files, link, links, look, unlink, type Found, isLoose } from './sync.ts'
 import { Markdown, type Resolve } from './Markdown.tsx'
-import { Messages } from './Discord.tsx'
+import { Chat, Messages } from './Discord.tsx'
 import { Share } from './Share.tsx'
 import { FileView } from './Files.tsx'
 import { typeOf } from '../nexus/files.ts'
@@ -118,6 +118,11 @@ export function NotePage({ at }: { at: string }) {
     {back.value && back.value.length > 0 && <><h2>Points here</h2><div className="table">{back.value.map(b => <Go key={b.at} to={'/' + b.at} className="line"><Icon18 name={b.kind === 'project' ? 'space' : 'note'} /><span className="name">{b.title}</span></Go>)}</div></>}{share && <Share at={at} close={() => setShare(false)} />}</>
 }
 export function ChannelPage({ at, from }: { at: string, from?: string }) {
-  const [start, set] = useState(from), { value, error } = useRun(at, 'chat', { from: start, count: 60 })
-  return <>{error ? <p className="dim">{error}</p> : value && <div style={{ borderRadius: 8, overflow: 'hidden', border: '1px solid var(--line)' }}><Messages name={value.name} messages={value.messages} /></div>}{value?.last && <div className="flex" style={{ marginTop: 10 }}><button className="btn" onClick={() => set(value.last)}>Later</button><button className="btn" onClick={() => set(undefined)}>Latest</button></div>}</>
+  const [start, set] = useState(from)
+  return start ? <ChannelFrom at={at} start={start} set={set} /> : <div className="channel"><Chat at={at} active /></div>
+}
+/** From something that was said on. */
+function ChannelFrom({ at, start, set }: { at: string, start: string, set: (x?: string) => void }) {
+  const { value, error } = useRun(at, 'chat', { from: start, count: 60 }, [useRay(at, 1).changed.one])
+  return <>{error ? <p className="dim">{error}</p> : value && <div style={{ borderRadius: 8, overflow: 'hidden', border: '1px solid var(--line)' }}><Messages name={value.name} messages={value.messages} /></div>}{value && <div className="flex" style={{ marginTop: 10 }}>{value.earlier && <button className="btn" onClick={() => set(value.earlier)}>Earlier</button>}{value.later && <button className="btn" onClick={() => set(value.later)}>Later</button>}<button className="btn" onClick={() => set(undefined)}>Latest</button></div>}</>
 }

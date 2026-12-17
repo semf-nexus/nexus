@@ -169,7 +169,7 @@ function Inside({ at, open }: { at: string, open?: string }) {
     if (points.current.size > 1) { mode.current = undefined; over.current.clear(); rope.current = undefined; return again() }
     const p = here(e), id = el.closest('[data-id]')?.getAttribute('data-id') ?? small(p, el)
     // What is being read scrolls under a finger, up and down; two fingers still come nearer.
-    const long = finger && active && id === active && el.closest('.scrolls'); if (long && long.scrollHeight > long.clientHeight + 2) { mode.current = undefined; return }
+    const long = finger && (active && id === active && el.closest('.scrolls') || el.closest('.channel .scrolls')); if (long && long.scrollHeight > long.clientHeight + 2) { mode.current = undefined; return }
     if (editing) edit(undefined); if (active && id !== active) activate(undefined); if (typeof comment !== 'string') setComment(undefined)
     if (!control) (document.activeElement as HTMLElement | null)?.blur?.()
     if (e.button === 2) { if (id && !picked.has(id)) choose([id]); else if (!id) { const l = all.find(v => v.locked && within(v, p)); pick(new Set(l ? [l.id] : [])) } return }

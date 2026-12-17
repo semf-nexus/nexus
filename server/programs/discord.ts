@@ -5,7 +5,7 @@ import { allows } from '../../ray/Access.ts'
 import type { Channel, Message } from '../../nexus/Nexus.ts'
 import type { Value } from '../../ray/Graph.ts'
 import { config, log } from '../config.ts'
-import { can, inLine, ray, store, text, when } from '../programs.ts'
+import { can, inLine, quiet, ray, store, text, when } from '../programs.ts'
 import { accountOf, playerWith, say } from '../Auth.ts'
 import { value } from './search.ts'
 
@@ -66,33 +66,49 @@ const cdn = (x: any) => typeof x === 'string' && /^https:\/\//.test(x) ? x : und
 function message(m: any) {
   if (!open.has(m.channel_id) || ![0, 19, 20].includes(m.type ?? 0) || !m.author || !heard(m.author.id) || m.webhook_id && !m.content) return
   const at = `${HOME}/${m.channel_id}/messages/${m.id}`, known = members.get(m.author.id), has = m.member?.roles ?? known?.roles ?? []
+  // What was passed on is what it was, and what isn't text says what it is.
+  const on = m.message_snapshots?.[0]?.message, files = [...m.attachments ?? [], ...on?.attachments ?? []], embeds = [...m.embeds ?? [], ...on?.embeds ?? []]
+  const also = [on && (on.content ? on.content.split('\n').map((x: string) => '> ' + x).join('\n') : files.length || embeds.length ? '*Forwarded*' : '*A forwarded message*'), ...(m.sticker_items ?? on?.sticker_items ?? []).map((x: any) => `*Sticker: ${x.name}*`), m.poll && `**${m.poll.question?.text ?? 'Poll'}**\n${(m.poll.answers ?? []).map((x: any) => `• ${x.poll_media?.text ?? ''}`).join('\n')}`]
   const said: Message = {
-    text: m.content ?? '', id: m.author.id, when: Date.parse(m.timestamp), by: m.member?.nick ?? known?.name ?? m.author.global_name ?? m.author.username,
+    text: [m.content, ...also].filter(Boolean).join('\n'), id: m.author.id, when: Date.parse(m.timestamp), by: m.member?.nick ?? known?.name ?? m.author.global_name ?? m.author.username,
     avatar: m.author.avatar ? `https://cdn.discordapp.com/avatars/${m.author.id}/${m.author.avatar}.png?size=80` : undefined, color: color(has),
     edited: m.edited_timestamp ? Date.parse(m.edited_timestamp) : undefined, reply: m.message_reference?.message_id,
-    files: m.attachments?.length ? m.attachments.map((f: any) => ({ name: f.filename, url: cdn(f.url) ?? '', type: f.content_type, width: f.width, height: f.height })) : undefined,
-    embeds: m.embeds?.length ? m.embeds.slice(0, 4).map((e: any) => ({ title: e.title, url: cdn(e.url), text: e.description?.slice(0, 1000), image: cdn(e.image?.proxy_url ?? e.thumbnail?.proxy_url), site: e.provider?.name ?? e.author?.name, color: e.color ? '#' + e.color.toString(16).padStart(6, '0') : undefined })) : undefined,
+    files: files.length ? files.map((f: any) => ({ name: f.filename, url: cdn(f.url) ?? '', type: f.content_type, width: f.width, height: f.height })) : undefined,
+    embeds: embeds.length ? embeds.slice(0, 4).map((e: any) => ({ title: e.title, url: cdn(e.url), text: e.description?.slice(0, 1000), image: cdn(e.image?.proxy_url ?? e.thumbnail?.proxy_url), site: e.provider?.name ?? e.author?.name, color: e.color ? '#' + e.color.toString(16).padStart(6, '0') : undefined })) : undefined,
     reactions: m.reactions?.length ? m.reactions.map((r: any) => ({ emoji: r.emoji.id ? `:${r.emoji.name}:` : r.emoji.name, count: r.count })) : undefined,
     mentions: m.mentions?.length ? Object.fromEntries(m.mentions.map((u: any) => [u.id, members.get(u.id)?.name ?? u.global_name ?? u.username])) : undefined,
   }
   const plain = JSON.parse(JSON.stringify(said)) as Value
-  if (JSON.stringify(graph.at(at).one?.value) !== JSON.stringify(plain)) store.commit(graph.set(at, plain))
+  if (JSON.stringify(graph.at(at).one?.value) !== JSON.stringify(plain)) { store.commit(graph.set(at, plain)); changed(m.channel_id) }
 }
 const order = (a: string, b: string) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0)
+/** What was said up to now: from the latest back to where it was known to be whole, so nothing said in between is missed. */
 async function backfill(id: string) {
-  const all = () => graph.children(`${HOME}/${id}/messages`).sort(order), least = Date.now() - days * 864e5
+  const at = `${HOME}/${id}`, upto = text(graph.at(at + '/upto').one?.value), least = Date.now() - days * 864e5
   try {
-    // What was said since, then everything before what there is.
-    for (let after = all().at(-1); after;) { const got = await call(`/channels/${id}/messages?limit=100&after=${after}`) as any[]; got.forEach(message); if (got.length < 100) break; after = got.map(x => x.id).sort(order).at(-1) }
-    if (graph.at(`${HOME}/${id}/whole`).one?.value === true) return
-    for (let before = all()[0]; ;) {
-      const got = await call(`/channels/${id}/messages?limit=100${before ? `&before=${before}` : ''}`) as any[]
+    let before = '', newest = ''
+    for (;;) {
+      const got = await call(`/channels/${id}/messages?limit=100${before ? `&before=${before}` : ''}`) as any[], ids = got.map(x => x.id as string).sort(order), here = new Set(ids)
       got.forEach(message)
-      if (got.length < 100 || Date.parse(got.at(-1).timestamp) < least) break
-      before = got.map(x => x.id).sort(order)[0]
+      // What was removed meanwhile is removed here.
+      const last = before || ids.at(-1) || ''; if (last) for (const x of graph.children(at + '/messages')) if (!here.has(x) && order(x, last) < 0 && (got.length < 100 || order(x, ids[0]) > 0)) store.forget(`${at}/messages/${x}`)
+      newest ||= ids.at(-1) ?? ''; before = ids[0]
+      if (got.length < 100 || upto && order(before, upto) <= 0 || Date.parse(got.at(-1).timestamp) < least) break
     }
-    ray(`${HOME}/${id}`).whole.set(true)
+    if (newest && newest !== upto) ray(at).upto.set(newest)
   } catch (e) { log(`discord channel ${id}:`, (e as Error).message) }
+}
+/** Says that something is different there, to whoever is looking at it. */
+const changed = (id: string) => quiet('discord ' + id, 250, () => { if (graph.has(`${HOME}/${id}/name`)) ray(`${HOME}/${id}`).changed.set(Date.now()) })
+
+// Discord's addresses of files work for a day: then a new one is asked for.
+const renewed = new Map<string, string>(), until = (url: string) => { const x = /^https:\/\/(?:cdn|media)\.discordapp\.(?:com|net)\/.*[?&]ex=([0-9a-f]+)/.exec(url)?.[1]; return x ? parseInt(x, 16) * 1000 : /^https:\/\/(cdn|media)\.discordapp\.(com|net)\/(ephemeral-)?attachments\//.test(url) ? 0 : Infinity }
+async function renew(all: Message[]): Promise<Message[]> {
+  const good = (url: string) => until(url) > Date.now() + 6e5, now = (url: string) => good(url) ? url : renewed.get(url) ?? url
+  const old = token ? [...new Set(all.flatMap(m => [...(m.files ?? []).map(f => f.url), ...(m.embeds ?? []).flatMap(e => e.image ?? [])]))].filter(x => x && !good(now(x))) : []
+  if (renewed.size > 5000) renewed.clear()
+  for (let i = 0; i < old.length; i += 50) try { const got = await call('/attachments/refresh-urls', { method: 'POST', body: { attachment_urls: old.slice(i, i + 50) } }); for (const x of got.refreshed_urls ?? []) if (x.refreshed) renewed.set(x.original, x.refreshed) } catch (e) { log('discord files:', (e as Error).message); break }
+  return all.map(m => ({ ...m, files: m.files?.map(f => ({ ...f, url: now(f.url) })), embeds: m.embeds?.map(e => e.image ? { ...e, image: now(e.image) } : e) }))
 }
 
 function forget(id: string, stop: boolean) {
@@ -140,7 +156,7 @@ function event(t: string, d: any) {
   if (t === 'GUILD_CREATE') {
     for (const r of d.roles) roles.set(r.id, r)
     const channels = [...d.channels].sort((a, b) => Number(b.type === 4) - Number(a.type === 4))
-    const read = [...channels, ...d.threads ?? []].filter(channel).map(c => c.id)
+    const read = [...channels, ...d.threads ?? []].filter(channel).sort((a, b) => order(b.last_message_id ?? '0', a.last_message_id ?? '0')).map(c => c.id)
     void inLine('discord', async () => {
       try { for (let after = '0'; ;) { const some = await call(`/guilds/${guild}/members?limit=1000&after=${after}`) as any[]; some.forEach(keep); if (some.length < 1000) break; after = some.at(-1).user.id } } catch (e) { log((e as Error).message) }
       for (const [id, m] of members) { const p = playerWith('discord', id); if (p) say(p, groupsOf(m.roles)) }
@@ -155,8 +171,8 @@ function event(t: string, d: any) {
   if (t === 'CHANNEL_CREATE' || t === 'CHANNEL_UPDATE' || t === 'THREAD_CREATE') { const was = open.has(d.id); if (channel(d) && !was) void inLine('discord', () => backfill(d.id)) }
   if (t === 'CHANNEL_DELETE' || t === 'THREAD_DELETE') { open.delete(d.id); store.commit(graph.drop(`${HOME}/${d.id}`)) }
   if (t === 'MESSAGE_CREATE' || t === 'MESSAGE_UPDATE' && d.author) message(d)
-  if (t === 'MESSAGE_DELETE') store.forget(`${HOME}/${d.channel_id}/messages/${d.id}`)
-  if (t === 'MESSAGE_DELETE_BULK') for (const id of d.ids) store.forget(`${HOME}/${d.channel_id}/messages/${id}`)
+  if (t === 'MESSAGE_DELETE') { store.forget(`${HOME}/${d.channel_id}/messages/${d.id}`); changed(d.channel_id) }
+  if (t === 'MESSAGE_DELETE_BULK') { for (const id of d.ids) store.forget(`${HOME}/${d.channel_id}/messages/${id}`); changed(d.channel_id) }
 }
 const everyone = async () => { for (const p of graph.children('')) if (accountOf(p, 'discord')) { const m = members.get(accountOf(p, 'discord')!); if (m) say(p, groupsOf(m.roles)) } }
 
@@ -168,13 +184,14 @@ if (token && guild) {
 
 can({
   channels: ({ caller }) => graph.children(HOME).map(c => `${HOME}/${c}`).filter(c => graph.has(c + '/name') && allows(graph, caller, c + '/name')).map(at => ({ at, name: value(at + '/name')[0], category: value(at + '/category')[0] ?? '' })),
-  chat: ({ at, caller }, a) => {
+  chat: async ({ at, caller }, a) => {
     const link = /discord(?:app)?\.com\/channels\/(\d+)\/(\d+)(?:\/(\d+))?/.exec(text(a.url)), home = link ? `${HOME}/${link[2]}` : at
     if (!home.startsWith(HOME + '/') || !graph.has(home + '/name') || !allows(graph, caller, home + '/messages')) throw new Error('That conversation isn\'t here, or you can\'t see it')
-    const all = graph.children(home + '/messages').sort(order), from = link?.[3] ?? a.from, count = Math.min(Math.max(1, Number(a.count) || 15), 100)
-    const i = from ? all.findIndex(x => order(x, from) >= 0) : Math.max(0, all.length - count), some = i < 0 ? [] : all.slice(i, i + count)
+    const all = graph.children(home + '/messages').sort(order), from = link?.[3] ?? a.from, count = Math.min(Math.max(1, Number(a.count) || 15), 300)
+    // From where it is asked, or else the latest.
+    const from_ = from ? all.findIndex(x => order(x, from) >= 0) : -1, i = from_ < 0 ? Math.max(0, all.length - count) : from_, some = all.slice(i, i + count)
     const messages = some.flatMap(id => { const m = graph.at(`${home}/messages/${id}`).one?.value as Message | undefined; return m ? [{ ...m, reply: m.reply && quote(home, m.reply) }] : [] })
-    return { channel: home, name: value(home + '/name')[0], first: some[0] ?? '', last: some.at(-1) ?? '', messages }
+    return { channel: home, name: value(home + '/name')[0], first: some[0] ?? '', last: some.at(-1) ?? '', earlier: i > 0 ? all[Math.max(0, i - count)] : undefined, later: all[i + count], messages: await renew(messages) }
   },
   heard: ({ caller }, a) => {
     const id = caller.me && accountOf(caller.me, 'discord')

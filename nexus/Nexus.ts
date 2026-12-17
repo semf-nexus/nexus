@@ -106,7 +106,9 @@ export type Reading = {
   work: string
 }
 
-export type Channel = { name: string, topic: string, category: string, server: string, messages: Each<Message> }
+export type Channel = { name: string, topic: string, category: string, server: string, messages: Each<Message>
+  /** Up to which message nothing is missing, and when anything there last became different. */
+  upto: string, changed: number }
 export type Message = {
   text: string, by: string, id: string, avatar?: string, color?: string, when: number, edited?: number
   reply?: string, files?: { name: string, url: string, type?: string, width?: number, height?: number }[]
@@ -145,7 +147,7 @@ export type Programs = {
   history: (a: {}) => { when: number, who: string, count: number, what: string[] }[]
   restore: (a: { when: number }) => { count: number }
   backlinks: (a: {}) => { at: string, title: string, kind: string }[]
-  chat: (a: { from?: string, count?: number, url?: string }) => { channel: string, name: string, first: string, last: string, messages: Message[] }
+  chat: (a: { from?: string, count?: number, url?: string }) => { channel: string, name: string, first: string, last: string, earlier?: string, later?: string, messages: Message[] }
   heard: (a: { stop?: boolean }) => { linked: boolean, heard: boolean }
   channels: (a: {}) => { at: string, name: string, category: string }[]
   audience: (a: {}) => { names: string[], model: { chat: string, embed: string }, providers: { id: string, name: string }[], dev: boolean, discord: boolean }

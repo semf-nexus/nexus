@@ -1,7 +1,7 @@
 'use client'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode, type UIEvent } from 'react'
 import type { Message } from '../nexus/Nexus.ts'
-import { safe, useRun } from './client.ts'
+import { safe, useRay, useRun } from './client.ts'
 import { Icon } from './ui.tsx'
 
 const PART = /```(?:\w+\n)?([\s\S]+?)```|`([^`\n]+)`|<@!?(\d+)>|<#(\d+)>|<@&(\d+)>|<a?:(\w+):(\d+)>|<t:(\d+)(?::\w)?>|\[([^\]]+)\]\(<?(https?:\/\/[^\s)>]+)>?\)|<?(https?:\/\/[^\s<>]+[^\s<>.,;:!?)'"])>?|\*\*([\s\S]+?)\*\*|__([\s\S]+?)__|~~([\s\S]+?)~~|\|\|([\s\S]+?)\|\||\*([^*\n]+)\*|(?<!\w)_([^_\n]+)_(?!\w)|^>\s(.+)$/gm
@@ -33,7 +33,9 @@ export function Messages({ name, messages }: { name: string, messages: Message[]
     })}
     {!messages.length && <p style={{ padding: '0 14px' }}>Nothing is kept of this conversation.</p>}</div>
 }
-export function Chat({ at, from, count }: { at: string, from?: string, count?: number }) {
-  const { value, error } = useRun(at, 'chat', { from, count })
-  return error ? <div className="dc" style={{ height: '100%', padding: 16 }}>{error}</div> : value ? <Messages name={value.name} messages={value.messages} /> : <div className="dc" style={{ height: '100%' }} />
+/** What is said there, as it is said. Without `from` it is the latest: that lies at the bottom, and going up there is more. */
+export function Chat({ at, from, count = 15, active }: { at: string, from?: string, count?: number, active?: boolean }) {
+  const [many, set] = useState(Math.max(count, from ? 15 : 30)), { value, error } = useRun(at, 'chat', { from, count: many }, [useRay(at, 1).changed.one])
+  const more = (e: UIEvent<HTMLElement>) => { const x = e.currentTarget; if (many < 300 && value && (from ? value.later && x.scrollTop + x.clientHeight > x.scrollHeight - 300 : value.earlier && x.scrollHeight - x.clientHeight + x.scrollTop < 300)) set(Math.min(300, value.messages.length + 40)) }
+  return <div className={'in dcs' + (active ? ' scrolls' : '') + (from ? '' : ' latest')} onScroll={more}>{error ? <div className="dc" style={{ height: '100%', padding: 16 }}>{error}</div> : value ? <Messages name={value.name} messages={value.messages} /> : <div className="dc" style={{ height: '100%' }} />}</div>
 }

@@ -72,7 +72,8 @@ export async function place(board: string, url: string, p: Point) {
   const u = new URL(url), centred = (w: number, h: number) => ({ x: p.x - w / 2, y: p.y - h / 2, w, h })
   if (/(^|\.)discord(app)?\.com$/.test(u.hostname) && /^\/channels\/\d+\/\d+/.test(u.pathname)) {
     const c = await nexus.run('@public', 'chat', { url, count: 15 })
-    return make(board, { kind: 'chat', ...centred(440, 420), of: { '@': c.channel, from: c.first, count: 15 } })
+    // A channel is what is said there last; a message is where it begins.
+    return make(board, { kind: 'chat', ...centred(440, 420), of: { '@': c.channel, ...u.pathname.split('/')[4] ? { from: c.first } : {}, count: 15 } })
   }
   if (u.origin === location.origin) { const at = decodeURIComponent(u.pathname.slice(1)); if (at.startsWith('@')) return put(board, at, p) }
   if (/\.(png|jpe?g|gif|webp|avif|svg)$/i.test(u.pathname)) return make(board, { kind: 'image', url, ...centred(360, 270) })
