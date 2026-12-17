@@ -34,7 +34,7 @@ type Mode = { kind: 'pan', last: Point, id?: string, control?: boolean } | { kin
 export function Board({ at, open }: { at: string, open?: string }) {
   const who = isBio(at) ? at.split('/')[0] : ''
   useRay<Project>(at, 3); useRay(who, 1); useVersion('~home'); const there = useLoaded(at), known = useLoaded(who), loaded = there && (!who || known), me = useMe()
-  if (at === '' ? home.map : titleOf(nexus.graph, at) || nexus.graph.has(at + '/kind')) return <Inside at={at} open={open} />
+  if (at === '' || titleOf(nexus.graph, at) || nexus.graph.has(at + '/kind')) return <Inside at={at} open={open} />
   return <><Top crumbs={at ? <Go to={'/' + at.split('/')[0]}>{at.split('/')[0]}</Go> : undefined} /><div className="board"><div className="grid dots" />{loaded && <div className="nowhere"><h1>Nothing you can see</h1><p className="dim">{me ? 'It isn\'t there, or isn\'t shared with you.' : 'It isn\'t there, or is only for some. Logging in may help.'}</p><Go to="/" className="btn">See everything</Go></div>}</div></>
 }
 function Inside({ at, open }: { at: string, open?: string }) {
@@ -86,6 +86,8 @@ function Inside({ at, open }: { at: string, open?: string }) {
   })
   // Seen another way: all of it, as it is then.
   const way = field?.way ?? 'placed', seenAs = useRef(way); useEffect(() => { if (seenAs.current !== way) { seenAs.current = way; if (placed.current) fly(landing()) } }, [way])
+  // The middle is there first; once it is known who is around it, all of them.
+  const around_ = at !== '' || !!home.map, alone = useRef(!around_); useEffect(() => { if (around_ && alone.current) { alone.current = false; if (!open) fly(landing()) } }, [around_])
   // Pictures of what is large on the screen are asked for as large as that.
   useEffect(() => { nearness.z = c.z; nexus.tell('zoom') }, [Math.round(Math.log2(c.z) * 2)])
   useEffect(() => { document.title = at ? `${name} · SEMF` : `${name} · SEMF` }, [name])

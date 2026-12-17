@@ -9,7 +9,7 @@ npm run dev      # http://localhost:4000, with /login/dev?as=ada&groups=@semf,@s
 npm run check && npm test
 ```
 
-To run it: copy `.env.example` to `.env`, then `npm run build && npm start`. One process serves the static pages and the graph; put something that does https in front of it (and lets WebSockets through), and set `PUBLIC_URL`. Everything is in the `DATA` folder: that is the backup. Keep `key` with it, or the tokens in it can't be read.
+To run it: copy `.env.example` to `.env`, then `npm run build && npm start`. Both that and `npm run dev` read `.env` in this folder; what is set in the shell goes before it. One process serves the static pages and the graph; put something that does https in front of it (and lets WebSockets through), and set `PUBLIC_URL`. Everything is in the `DATA` folder: that is the backup. Keep `key` with it, or the tokens in it can't be read.
 
 ## Setting up
 

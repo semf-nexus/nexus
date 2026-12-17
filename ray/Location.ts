@@ -21,4 +21,5 @@ export const valid = (at: unknown): at is Location => {
   return segments.length <= 48 && segments.every(x => SEGMENT.test(x) && x !== '.' && x !== '..' && x !== '__proto__')
 }
 
-export const uuid = () => crypto.randomUUID().replaceAll('-', '').slice(0, 20)
+/** Not `randomUUID`: over http a browser doesn't have it. */
+export const uuid = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), x => x.toString(16).padStart(2, '0')).join('')

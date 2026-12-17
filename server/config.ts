@@ -1,5 +1,10 @@
-import { existsSync, mkdirSync } from 'node:fs'
-if (existsSync('.env')) process.loadEnvFile('.env')
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { parseEnv } from 'node:util'
+if (existsSync('.env')) {
+  process.loadEnvFile('.env')
+  // Left empty is not set: `EMBED_URL=` is the same as no such line.
+  for (const x of Object.keys(parseEnv(readFileSync('.env', 'utf8')))) if (process.env[x] === '') delete process.env[x]
+}
 const env = process.env
 export const config = {
   port: Number(env.PORT ?? 4000),

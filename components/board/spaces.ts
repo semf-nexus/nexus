@@ -119,14 +119,16 @@ function vault(g: Graph, at: string): View[] {
 type Map_ = ReturnType<Programs['map']>
 const UNIT = 10
 export const LINES: Record<MapLink['why'], [string, string]> = { by: ['#18A8BA', 'made by'], together: ['#4fd0df', 'works on'], follows: ['#ffffff88', 'follows'], reading: ['#e6ba34', 'read the same'] }
-export const home = { version: 0, map: undefined as Map_ | undefined, views: [] as View[], index: new Map<string, number>() }
+/** The middle: there before anything is known of who is around it, and without a connection too. */
+const logo = () => item('', 'logo', { text: 'logo', x: -1350, y: -1650, w: 2700, h: 3300, z: 0, locked: true })
+export const home = { version: 0, map: undefined as Map_ | undefined, views: [logo()], index: new Map<string, number>() }
 export async function loadHome() {
   const [map, channels] = await Promise.all([nexus.run('@public', 'map', {}), nexus.run('@public', 'channels', {}).catch(() => [])]), wide = innerWidth / innerHeight
   const places = place(map.nodes.length, map.near, map.links.filter(l => l.why === 'by').map(l => [l.from, l.to]), wide), id = (at: string) => at.replaceAll('/', '-')
   home.map = map; home.index = new Map(map.nodes.map((n, i) => [id(n.at), i]))
   const nodes = map.nodes.map((n, i) => item('', id(n.at), { kind: 'space', of: n.at, x: places[i].x * UNIT - 330, y: places[i].y * UNIT - 220, w: 660, h: 440 }))
   const low = Math.max(2400, ...nodes.map(v => v.y + v.h)) + 600, both = channels.length > 0
-  home.views = [item('', 'logo', { text: 'logo', x: -1350, y: -1650, w: 2700, h: 3300, z: 0, locked: true }), ...nodes,
+  home.views = [logo(), ...nodes,
     item('', 'everyone', { text: 'everyone', x: both ? -1000 : -380, y: low, w: 760, h: 440 }), ...both ? [item('', 'discord', { text: 'discord', x: 240, y: low, w: 760, h: 440 })] : []]
   home.version++; nexus.tell('home')
 }

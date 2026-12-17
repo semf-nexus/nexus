@@ -1,4 +1,5 @@
 'use client'
+import { sha256 } from '../nexus/sha256.ts'
 import { useState } from 'react'
 import type { Value } from '../ray/Graph.ts'
 import { said, who as whoOf } from '../ray/Access.ts'
@@ -32,7 +33,7 @@ export function Share({ at, close, board }: { at: string, close: () => void, boa
   const [days, setDays] = useState(30), [uses, setUses] = useState(0), [url, setUrl] = useState(''), [copied, setCopied] = useState(false)
   const make = async () => {
     const key = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replaceAll('+', '-').replaceAll('/', '_')
-    const id = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)))].map(x => x.toString(16).padStart(2, '0')).join('').slice(0, 40)
+    const id = sha256(key).slice(0, 40)
     const it = ray(`${me}/links/${id}`)
     it.of.set({ '@': at }); it.edit.set(level === 'edit'); if (uses) it.uses.set(uses); if (days) it.until.set(Date.now() + days * 864e5)
     give(days ? { who: '#' + id, until: Date.now() + days * 864e5 } : { who: '#' + id }, level)
@@ -60,7 +61,7 @@ export function Share({ at, close, board }: { at: string, close: () => void, boa
       <select className="field" aria-label="How long" style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }} value={days} onChange={e => setDays(+e.target.value)}><option value={1}>for a day</option><option value={7}>for a week</option><option value={30}>for a month</option><option value={0}>until removed</option></select>
       <select className="field" aria-label="How often" style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }} value={uses} onChange={e => setUses(+e.target.value)}><option value={0}>by anyone</option><option value={1}>by one person</option><option value={10}>by 10 people</option><option value={50}>by 50 people</option></select>
       <button className="btn main" onClick={make}>Make a link</button></div>
-    {url && <div className="flex" style={{ marginTop: 10 }}><input className="field grow small" readOnly value={url} onFocus={e => e.target.select()} /><button className="btn" onClick={() => { void navigator.clipboard.writeText(url); setCopied(true) }}>{copied ? 'Copied' : 'Copy'}</button></div>}
+    {url && <div className="flex" style={{ marginTop: 10 }}><input className="field grow small" readOnly value={url} onFocus={e => e.target.select()} /><button className="btn" onClick={e => { const field = e.currentTarget.parentElement!.querySelector('input')!; field.select(); if (navigator.clipboard) void navigator.clipboard.writeText(url); else document.execCommand('copy'); setCopied(true) }}>{copied ? 'Copied' : 'Copy'}</button></div>}
     {url && <p className="small dimmer">It is shown only now: only its hash is kept.</p>}
   </Dialog>
 }
