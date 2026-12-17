@@ -108,7 +108,7 @@ function Inside({ at, open }: { at: string, open?: string }) {
       if (v) { enter(v, true, path, r.board); return true }
       return r.board === above && leave(true, path)
     }
-    travel.see = b => fly(look(b, 1.15)); travel.near = e => { const r = e.getBoundingClientRect(), o = box.current!.getBoundingClientRect(), k = cam.current; fly(look({ x: k.x + (r.x - o.x) / k.z, y: k.y + (r.y - o.y) / k.z, w: r.width / k.z, h: r.height / k.z }, 40)) }; return () => { travel.to = undefined; travel.see = undefined; travel.near = undefined }
+    travel.see = b => fly(look(b, 1.15)); travel.read = () => setInsert('shelf'); travel.near = e => { const r = e.getBoundingClientRect(), o = box.current!.getBoundingClientRect(), k = cam.current; fly(look({ x: k.x + (r.x - o.x) / k.z, y: k.y + (r.y - o.y) / k.z, w: r.width / k.z, h: r.height / k.z }, 40)) }; return () => { travel.to = undefined; travel.see = undefined; travel.near = undefined }
   })
 
   // ---- Through the boundary ----
@@ -143,11 +143,19 @@ function Inside({ at, open }: { at: string, open?: string }) {
     if (by > 1) { const m = { x: next.x + w / 2 / z, y: next.y + h / 2 / z }, v = (latest.current.all as View[]).find(v => v.kind === 'space' && v.of && within(v, m)); if (v && Math.max(v.w * z / w, v.h * z / h) > 1 && Math.min(v.w * z / w, v.h * z / h) > 0.55 && v.of && titleOf(nexus.graph, v.of)) enter(v) }
     else if (above !== undefined && Math.max(edge.w * z / w, edge.h * z / h) < 0.5) leave()
   }
-  const calls = useRef({ zoom, leave }); calls.current = { zoom, leave }
+  const zoomed_ = useRef(0), calls = useRef({ zoom, leave }); calls.current = { zoom, leave }
   useEffect(() => {
     const el = box.current!, wheel = (e: WheelEvent) => {
       // What is being read or used scrolls by itself.
-      if ((e.target as HTMLElement).closest('.scrolls, .pane, textarea') && !e.ctrlKey) return
+      const own = e.ctrlKey ? null : (e.target as HTMLElement).closest<HTMLElement>('.scrolls, .pane, textarea'), notch = !e.deltaX && Math.abs(e.deltaMode ? e.deltaY * 30 : e.deltaY) >= 50
+      if (own && !own.matches('.leaves')) return
+      // Coming nearer to a PDF goes on until one stops; from then on it is the PDF that scrolls. Sideways, or at its end, the canvas moves.
+      if (own && !(notch && Date.now() - zoomed_.current < 350)) {
+        const flips = own.dataset.flips !== undefined, end = e.deltaY > 0 ? flips ? own.dataset.last : own.scrollTop + own.clientHeight >= own.scrollHeight - 2 : flips ? own.dataset.first : own.scrollTop <= 0
+        if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) && !end) return
+        if (notch) return e.preventDefault()
+      }
+      if (notch || e.ctrlKey) zoomed_.current = Date.now()
       e.preventDefault(); const r = el.getBoundingClientRect(), p = { x: e.clientX - r.left, y: e.clientY - r.top }, y = e.deltaMode ? e.deltaY * 30 : e.deltaY
       // Something longer than the window is read by going down along it.
       const tall = (e.target as HTMLElement).closest('.panel'); if (tall && !e.ctrlKey && !e.metaKey && tall.getBoundingClientRect().height > r.height - 60) { const k = cam.current; return set({ ...k, x: k.x + e.deltaX / k.z, y: k.y + y / k.z }) }
@@ -169,7 +177,7 @@ function Inside({ at, open }: { at: string, open?: string }) {
     if (points.current.size > 1) { mode.current = undefined; over.current.clear(); rope.current = undefined; return again() }
     const p = here(e), id = el.closest('[data-id]')?.getAttribute('data-id') ?? small(p, el)
     // What is being read scrolls under a finger, up and down; two fingers still come nearer.
-    const long = finger && (active && id === active && el.closest('.scrolls') || el.closest('.channel .scrolls')); if (long && long.scrollHeight > long.clientHeight + 2) { mode.current = undefined; return }
+    const long = finger && (active && id === active && el.closest('.scrolls') || el.closest('.channel .scrolls, .leaves.scrolls')); if (long && long.scrollHeight > long.clientHeight + 2) { mode.current = undefined; return }
     if (editing) edit(undefined); if (active && id !== active) activate(undefined); if (typeof comment !== 'string') setComment(undefined)
     if (!control) (document.activeElement as HTMLElement | null)?.blur?.()
     if (e.button === 2) { if (id && !picked.has(id)) choose([id]); else if (!id) { const l = all.find(v => v.locked && within(v, p)); pick(new Set(l ? [l.id] : [])) } return }
@@ -237,6 +245,8 @@ function Inside({ at, open }: { at: string, open?: string }) {
     if (!points.current.has(e.pointerId)) return
     points.current.delete(e.pointerId); const m = mode.current, p = here(e), still = !pressed.current?.moved && e.type === 'pointerup'; mode.current = undefined; guides.current = []
     const r = rope.current; rope.current = undefined
+    // Pressing a PDF is to read it.
+    if (still && (m?.kind === 'pan' && !m.control || m?.kind === 'move' && !e.shiftKey) && m.id && tool !== 'hand') { const leaf = document.elementFromPoint(e.clientX, e.clientY)?.closest('.leaves')?.closest('[data-id]'), v = byId.get(m.id); if (v && v.kind !== 'panel' && leaf?.getAttribute('data-id') === m.id && active !== m.id) { pick(new Set([m.id])); activate(m.id); return again() } }
     // Pressed without moving: gone to.
     if (still && m?.kind === 'pan' && !m.control && tool !== 'hand') { const v = m.id ? byId.get(m.id) : undefined; if (!v) { pick(new Set()); fold() } else if (!visit(v, !may || picked.has(v.id))) pick(new Set(v.kind === 'panel' ? [] : [v.id])) }
     if (still && m?.kind === 'move' && !e.shiftKey && m.boxes.size < 2) { const v = byId.get(m.id); if (v && visit(v, m.again)) return again() }

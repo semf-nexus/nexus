@@ -27,10 +27,27 @@ function Sharp({ at, n, of, ratio }: { at: string, n: number, of?: string, /** I
   const [w, x0, y0, x1, y1] = now.split(',').map(Number), h = w * ratio, some: [number, number][] = []; if (now) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) some.push([x, y])
   return <div ref={ref} className="sharp" aria-hidden>{some.map(([x, y]) => <img key={`${w} ${x} ${y}`} src={`${fileUrl(at)}?page=${n}&w=${w}&x=${x}&y=${y}&${of}`} alt="" draggable={false} onLoad={e => { e.currentTarget.style.opacity = '1' }} style={{ left: x * PIECE / w * 100 + '%', top: y * PIECE / h * 100 + '%', width: Math.min(PIECE, w - x * PIECE) / w * 100 + '%', height: Math.min(PIECE, h - y * PIECE) / h * 100 + '%' }} />)}</div>
 }
-/** A PDF as the browser shows it, made as large as it is on the screen: enlarged afterwards it would be a blur. */
-function Native({ src, title, px, still }: { src: string, title: string, px: number, still?: boolean }) {
+/** What is in it is laid out as large as it is on the screen, whatever it is enlarged by: so it is sharp, and scrolls smoothly. */
+function Real({ px, children }: { px: number, children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null), [k, set] = useState(0); useLayoutEffect(() => set(Math.max(1, Math.min(4000, px) / Math.max(1, ref.current!.offsetWidth))), [px])
-  return <div ref={ref} style={{ position: 'relative', overflow: 'hidden', width: '100%', height: '100%', flex: 1, minHeight: 0, background: '#fff' }}>{k > 0 && <iframe title={title} src={src} style={{ position: 'absolute', left: 0, top: 0, width: k * 100 + '%', height: k * 100 + '%', transform: `scale(${1 / k})`, transformOrigin: '0 0', border: 0, pointerEvents: still ? 'none' : undefined }} />}</div>
+  return <div ref={ref} className="real">{k > 0 && <div style={{ width: k * 100 + '%', height: k * 100 + '%', transform: k === 1 ? undefined : `scale(${1 / k})` }}>{children}</div>}</div>
+}
+/** A PDF as the browser shows it. */
+const Native = ({ src, title, px, still }: { src: string, title: string, px: number, still?: boolean }) => <Real px={px}><iframe key={src} title={title} src={src} style={{ width: '100%', height: '100%', border: 0, display: 'block', background: '#fff', pointerEvents: still ? 'none' : undefined }} /></Real>
+/** To the page before and the next. */
+const Turn = ({ n, of, go }: { n: number, of: number, go: (n: number) => void }) => of < 2 ? null : <div className="turn" data-own onPointerDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()} onClick={e => e.stopPropagation()}><button disabled={n <= 1} aria-label="The page before" onClick={() => go(n - 1)}>‹</button><span>{n} of {of}</span><button disabled={n >= of} aria-label="The next page" onClick={() => go(n + 1)}>›</button></div>
+/** A PDF to go through: by scrolling when it is `free` to, or a page at a time. */
+export function Leaves({ at, about, title, px, free, start = 1, on }: { at: string, about: FileAbout, title: string, px: number, free?: boolean, start?: number, on?: (n: number) => void }) {
+  const of = about.pages ?? 1, [n, set] = useState(Math.min(of, Math.max(1, start))), box = useRef<HTMLDivElement>(null), place = useRef<number>(undefined), last = useRef(0), told = useRef(on); told.current = on
+  const now = useRef(n), see = (x: number) => { if (x === now.current) return; now.current = x; set(x); told.current?.(x) }
+  const sheets = () => [...box.current?.firstElementChild?.children ?? []] as HTMLElement[]
+  // At the same place in it after it became larger or smaller.
+  const stay = (e: HTMLDivElement | null) => { if (!e || box.current === e) return; box.current = e; new ResizeObserver(() => { if (!e.isConnected) return; const all = sheets(); if (place.current === undefined) e.scrollTop = all[now.current - 1]?.offsetTop ?? 0; else e.scrollTop = place.current * e.scrollHeight }).observe(e.firstElementChild!) }
+  const scrolled = () => { const e = box.current!; place.current = e.scrollTop / e.scrollHeight; const y = e.scrollTop + e.clientHeight * 0.4, i = sheets().findLastIndex(x => x.offsetTop <= y); see(Math.max(0, i) + 1) }
+  const go = (to: number) => { to = Math.min(of, Math.max(1, to)); if (about.drawn) box.current?.scrollTo({ top: sheets()[to - 1]?.offsetTop ?? 0 }); see(to) }
+  if (about.drawn) return <Real px={px}><div ref={stay} className={'leaves' + (free ? ' scrolls' : '')} onScroll={scrolled}><Pages {...{ at, about, title }} px={px * Math.min(2, devicePixelRatio || 1)} /></div><Turn {...{ n, of, go }} /></Real>
+  // The browser's own can't be told where to scroll: a turn of the wheel is a page.
+  return <Real px={px}><div className={'leaves' + (free && of > 1 ? ' scrolls' : '')} data-flips="" data-first={n <= 1 || undefined} data-last={n >= of || undefined} onWheel={e => { if (!free || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || Math.abs(e.deltaY) < 4 || Date.now() - last.current < 350) return; last.current = Date.now(); go(n + Math.sign(e.deltaY)) }}><PdfPage {...{ at, n, px, about, title }} /></div><Turn {...{ n, of, go }} /></Real>
 }
 /** One page. Its picture is as large as it is looked at; where the server can't make those the browser shows it. */
 export function PdfPage({ at, n, px, about, title }: { at: string, n: number, px: number, about?: FileAbout, title: string }) {
@@ -85,7 +102,7 @@ export function FileView({ at, f, px, active, title, more, whole }: Props) {
   const cover = it.cover.one as File | undefined
   return <div className="cardy"><header><Icon name="note" /><span className="cut grow">{name}</span>{px > 150 && <>{more}{pdf && !about?.drawn && <a href={url} target="_blank" rel="noopener" title="Open it by itself" aria-label={`Open ${name}`} style={{ display: 'grid' }}><Icon name="open" /></a>}{save}</>}</header>
     {media ? <div style={{ flex: 1, minHeight: 0, display: 'grid', alignItems: 'center' }}>{media}</div>
-      : pdf ? active && about?.drawn ? <div className="in scrolls" style={{ padding: 0 }}><Pages {...{ at, about, title: name }} px={px * 1.5} /></div> : active && about && viewer() ? <Native title={name} src={url} px={px} /> : active && about?.words ? <div className="in scrolls"><Words at={at} most={1e5} /></div> : <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', background: about?.drawn ? '#fff' : undefined }}><div style={{ height: about?.drawn ? undefined : '100%', aspectRatio: about?.drawn ? `1 / ${sheet}` : undefined }}><PdfPage {...{ at, about, px, title: name }} n={1} /></div></div>
+      : pdf ? about?.drawn && (active || px > 260) ? <Leaves {...{ at, about, px, title: name }} free={active || px > 700} /> : active && about && viewer() ? <Native title={name} src={url} px={px} /> : about && px > 260 && viewer() ? <Leaves {...{ at, about, px, title: name }} free={px > 700} /> : active && about?.words ? <div className="in scrolls"><Words at={at} most={1e5} /></div> : <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', background: about?.drawn ? '#fff' : undefined }}><div style={{ height: about?.drawn ? undefined : '100%', aspectRatio: about?.drawn ? `1 / ${sheet}` : undefined }}><PdfPage {...{ at, about, px, title: name }} n={1} /></div></div>
       : isEpub(f.name, type) ? active ? <div className="in scrolls"><Reader {...{ at, f }} /></div> : cover ? <img src={`${fileUrl(at + '/cover')}?${cover.file.slice(0, 8)}`} alt={name} draggable={false} style={{ flex: 1, minHeight: 0, width: '100%', objectFit: 'contain', background: '#0a0a0a' }} /> : <div className="in" style={MIDDLE}><div><div style={{ font: '20px var(--title)', color: '#fff' }}>{about?.title || name}</div><div className="dim">{about?.by}</div></div></div>
       : about?.words && px > 130 ? <div className={'in' + (active ? ' scrolls' : '')}><Words at={at} most={active ? 1e5 : 1500} /></div> : unknown}</div>
 }

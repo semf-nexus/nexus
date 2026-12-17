@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { commits } from '../ray/Ray.ts'
 import { fileUrl, type FileAbout, type Programs, type Reading } from '../nexus/Nexus.ts'
-import { FileCover, PdfPage } from './Files.tsx'
+import { FileCover, Leaves, PdfPage } from './Files.tsx'
 import { nexus, ray, safe, travel, upload, useMe, useRay, useRun, useVersion, uuid } from './client.ts'
 import { Access, Dialog, Edit, Go, Icon, Who } from './ui.tsx'
 import { Share } from './Share.tsx'
@@ -37,12 +37,12 @@ export function Mine({ url, title }: { url: string, title?: string }) {
   return <div className="mine" onPointerDown={e => e.stopPropagation()}><Place r={r} title={String(r.title.one ?? '')} /></div>
 }
 export function Shelf({ at }: { at: string }) {
-  const it = useRay(at + '/reading', 2), own = useMe() === at, [add, setAdd] = useState(false), [share, setShare] = useState(false), { value: shared } = useRun(at, 'readers', {}, [it.each.count])
+  const it = useRay(at + '/reading', 2), own = useMe() === at, [share, setShare] = useState(false), { value: shared } = useRun(at, 'readers', {}, [it.each.count])
   const all = it.each.where((r: any) => r.title.one).by((r: any) => -(r.title.$.entries.one?.when ?? 0))
-  return <>{own && <div className="flex" style={{ marginBottom: 14 }}><button className="btn main" onClick={() => setAdd(true)}><Icon name="plus" /> Add what you read</button><span className="right"><Access at={at + '/reading'} open={() => setShare(true)} /></span></div>}
+  return <>{own && <div className="flex" style={{ marginBottom: 14 }}><button className="btn main" onClick={() => travel.read?.()}><Icon name="plus" /> Add what you read</button><span className="right"><Access at={at + '/reading'} open={() => setShare(true)} /></span></div>}
     {all.none && <div className="none">{own ? 'What are you reading?' : 'Nothing you can see.'}</div>}
     {['reading', 'read', 'want', 'stopped'].map(s => { const some = all.where((r: any) => (r.status.one ?? 'reading') === s); return some.count > 0 && <section key={s}><h2>{STATUS[s]} <span className="dimmer">{some.count}</span></h2><div className="table">{some.map((r: any) => <Row key={r.$.id} at={r.$.at} own={own} others={shared?.find(w => w.readers.some(x => x.reading === r.$.at))?.readers.filter(x => x.who !== at) ?? []} />).values}</div></section> })}
-    {add && <AddReading at={at} close={() => setAdd(false)} />}{share && <Share at={at + '/reading'} close={() => setShare(false)} />}</>
+    {share && <Share at={at + '/reading'} close={() => setShare(false)} />}</>
 }
 type Readers = Awaited<ReturnType<Programs['readers']>>[number]['readers']
 function Row({ at, own, others }: { at: string, own: boolean, others: Readers }) {
@@ -60,14 +60,14 @@ function Row({ at, own, others }: { at: string, own: boolean, others: Readers })
 const attach = async (at: string, f: File) => { try { nexus.commit(nexus.graph.set(at + '/file/.who', '@none')); await upload(at + '/file', f) } catch (e) { nexus.say((e as Error).message) } }
 /** What someone reads, as it looks: the page they are on. Pressing it goes there, and from there one can go on through it. */
 export function Paper({ at, title, image, own = nexus.me === at.split('/')[0] }: { at: string, title: string, image?: unknown, own?: boolean }) {
-  const r = useRay<Reading>(at, 1), f = r.file.one, about = useRay(f ? at + '/file' : '', 1).about.one as FileAbout | undefined, box = useRef<HTMLDivElement>(null), z = useVersion('~zoom'), [wide, setWide] = useState(0), [turned, turn] = useState<number>()
+  const r = useRay<Reading>(at, 1), f = r.file.one, about = useRay(f ? at + '/file' : '', 1).about.one as FileAbout | undefined, box = useRef<HTMLDivElement>(null), z = useVersion('~zoom'), [wide, setWide] = useState(0), seen = useRef<number>(undefined), soon = useRef<ReturnType<typeof setTimeout>>(undefined)
   useLayoutEffect(() => setWide(box.current?.getBoundingClientRect().width ?? 0), [z, !!f, about?.drawn])
   if (!f || !about?.drawn && f.type !== 'application/pdf') return f && about ? <FileCover at={at + '/file'} title={title} image={image} /> : <Cover src={image} title={title} />
-  const of = about?.pages || Number(r.of.one) || 1, own_ = Math.min(of, Math.max(1, r.status.one === 'read' ? 1 : Number(r.at.one) || 1)), n = turned ?? own_, large = wide > 240
-  const go = (to: number) => { to = Math.min(of, Math.max(1, to)); turn(to); if (own && to > (Number(r.at.one) || 0) && r.status.one !== 'read' && (!r.of.one || Number(r.of.one) === of)) r.at.set(to) }
+  const of = about?.pages || Number(r.of.one) || 1, own_ = Math.min(of, Math.max(1, r.status.one === 'read' ? 1 : Number(r.at.one) || 1)), n = seen.current ?? own_, large = wide > 240
+  // Where one stops for a moment is where one is.
+  const go = (to: number) => { seen.current = to; clearTimeout(soon.current); soon.current = setTimeout(() => { if (own && to > (Number(r.at.one) || 0) && r.status.one !== 'read' && (!r.of.one || Number(r.of.one) === of)) r.at.set(to) }, 1200) }
   return <div ref={box} className="cover paper" style={{ aspectRatio: `${about?.w ?? 612} / ${about?.h ?? 792}` }} onClick={e => { if (!large) { e.stopPropagation(); travel.near?.(box.current!) } }} title={large ? undefined : 'Look at it'} role={large ? undefined : 'button'}>
-    <PdfPage at={at + '/file'} n={n} px={wide} about={about} title={title} />
-    {large && of > 1 && <div className="turn" onPointerDown={e => e.stopPropagation()}><button disabled={n <= 1} aria-label="The page before" onClick={() => go(n - 1)}>‹</button><span>{n} of {of}</span><button disabled={n >= of} aria-label="The next page" onClick={() => go(n + 1)}>›</button></div>}</div>
+    {large && about ? <Leaves at={at + '/file'} about={{ ...about, pages: of }} title={title} px={wide} start={n} on={go} free /> : <PdfPage at={at + '/file'} n={n} px={wide} about={about} title={title} />}</div>
 }
 /** Which page one is on, of how many: slid there. The last page is having read it. */
 export function Place({ r, title }: { r: any, title: string }) {
@@ -85,7 +85,7 @@ export function AddReading({ at, close, done }: { at: string, close: () => void,
   const has = (id: string) => { const p = where(id); nexus.say(`Already on your shelf${p && `: ${p}`}`); done?.(id); close() }
   const add = (x: { title: string, by?: string, url?: string, image?: string, pages?: number }, as = kind) => { const had = onShelf(at, x); if (had) return has(had); const id = `${at}/reading/${uuid().slice(0, 12)}`; nexus.commit(...commits(nexus.graph, id, { title: x.title, by: x.by || undefined, url: x.url || undefined, image: x.image || undefined, of: x.pages || undefined, kind: as, status: 'reading' })); done?.(id); close() }
   const byLink = async () => { setBusy(true); try { const url = text.trim(); if (/arxiv\.org\/|\b10\.\d{4,9}\//i.test(url)) { const [x] = await nexus.run('@public', 'work', { text: url, kind: 'paper' }).catch(() => []); if (x) return add(x, 'paper') } const p = await nexus.run('@public', 'preview', { url: text.trim() }); add({ title: p.title || text, by: p.site, url: text.trim(), image: p.image }) } catch (e) { nexus.say((e as Error).message); setBusy(false) } }
-  if (list) return <ReadList at={at} close={close} first={text} />
+  if (list) return <ReadList at={at} close={close} first={text} as={kind} />
   return <Dialog title="Add what you read" close={close}><div className="flex" style={{ marginBottom: 10 }}><span className="small dim grow">One thing, or many at once:</span><button className="btn" onClick={() => setList(true)}><Icon name="note" />Paste a list</button></div><div className="seg" style={{ marginBottom: 10 }}>{(['book', 'paper', 'post', 'video'] as const).map(k => <button key={k} className={k === kind ? 'on' : ''} onClick={() => setKind(k)}>{k}</button>)}</div>
     <input className="field" autoFocus placeholder="A title, an author, or a link" value={text} onChange={e => set(e.target.value)} onPaste={e => { const x = e.clipboardData.getData('text/plain'); if (x.trim().split('\n').filter(y => y.trim()).length > 2) { e.preventDefault(); set(x); setList(true) } }} onKeyDown={e => e.key === 'Enter' && text.trim() && (link ? byLink() : add({ title: text.trim() }))} />
     <div className="table" style={{ marginTop: 10 }}>{here.map(r => <button key={r.$.id} className="line" onClick={() => has(r.$.at)}><Cover src={r.image.one || r.wikipedia.one?.image} title={String(r.title.one)} /><span className="grow"><span className="name">{r.title.one}</span><br /><span className="small link">On your shelf{where(r.$.at) && ` · ${where(r.$.at)}`}</span></span></button>)}{link ? <button className="line" onClick={byLink} disabled={busy}>{busy ? 'Looking at it…' : `Add ${text}`}</button> : <>{found.map((f, i) => <button key={i} className="line" onClick={() => add(f)}><Cover src={f.image} title={f.title || '?'} /><span className="grow"><span className="name">{f.title}</span><br /><span className="dim small">{f.by} {f.about && `· ${f.about}`}</span></span></button>)}{text.trim() && <button className="line" onClick={() => add({ title: text.trim() })}><span className="dim">{busy ? 'Looking… or add' : 'Add'} “{text.trim()}” as it is</span></button>}</>}</div>
@@ -93,9 +93,11 @@ export function AddReading({ at, close, done }: { at: string, close: () => void,
 }
 
 type Hit = Awaited<ReturnType<Programs['books']>>[number]
-type Line = { id: number, text: string, hit?: Hit, error?: string, /** Which of what was found is meant, by address. */ on: string[], edit?: boolean }
+type Line = { id: number, text: string, hit?: Hit, error?: string, /** Which of what was found is meant, by address. */ on: string[], edit?: boolean, /** Written otherwise here: it stays in sight whatever comes of it. */ changed?: boolean }
 /** What was pasted, a thing on each line. A table (as Goodreads and others give it) is its titles and who they are by. */
 export function linesOf(source: string): string[] {
+  // References as programs keep them.
+  if (/^\s*@\w+\s*\{/m.test(source)) { const field = (x: string, name: string) => new RegExp(`\\b${name}\\s*=\\s*(?:\\{((?:[^{}]|\\{[^{}]*\\})*)\\}|"([^"]*)")`, 'i').exec(x)?.slice(1).find(y => y !== undefined)?.replace(/[{}]/g, '').replace(/\s+/g, ' ').trim(); const all = source.split(/^\s*@(?=\w+\s*\{)/m).map(x => [field(x, '(?<!book)title'), (field(x, 'author') ?? '').split(/ and /)[0], field(x, 'doi')]).filter(x => x[0]); if (all.length) return all.map(([title, by, doi]) => [title, by, doi && `doi:${doi}`].filter(Boolean).join(' - ')).slice(0, 1000) }
   const rows = source.replaceAll('\r\n', '\n').split('\n'), head = rows.findIndex(x => x.trim()), by = rows[head]?.includes('\t') ? '\t' : ','
   const cells = (row: string) => { const out: string[] = []; let x = '', quoted = false; for (let i = 0; i < row.length; i++) { const c = row[i]; if (c === '"') { if (quoted && row[i + 1] === '"') { x += c; i++ } else quoted = !quoted } else if (c === by && !quoted) { out.push(x); x = '' } else x += c } return [...out, x].map(c => c.trim()) }
   const names = cells(rows[head] ?? '').map(x => x.toLowerCase()), title = names.indexOf('title'), author = names.findIndex(x => /^authors?$/.test(x)), shelf = names.indexOf('exclusive shelf')
@@ -103,17 +105,24 @@ export function linesOf(source: string): string[] {
   return all.map(x => x.trim()).filter(x => /[\p{L}\p{N}]/u.test(x)).slice(0, 1000)
 }
 /** Many at once: every line as it was written, and next to it what it was taken for. */
-function ReadList({ at, close, first }: { at: string, close: () => void, first: string }) {
-  const [text, set] = useState(first), [lines, setLines] = useState<Line[]>(), [status, setStatus] = useState<'read' | 'want'>('read'), [only, setOnly] = useState<'found' | 'unsure' | 'none'>(), [guessing, setGuessing] = useState(false), going = useRef(0), model = !!useRun('@public', 'audience', {}).value?.model.chat
+const MANY = { book: ['book', 'books'], paper: ['paper', 'papers'], post: ['post', 'posts'], video: ['video', 'videos'] } as const
+const SAMPLE = { book: 'One book on each line, however you wrote it down:\n\nGödel, Escher, Bach - Hofstadter\n1984 (orwell) 5/5\nThe Order of Time, read in march', paper: 'One paper on each line: a title, a reference, a DOI or an arXiv number. BibTeX works as well.\n\nAttention is all you need\nShannon 1948, A mathematical theory of communication\narXiv:2203.02155', post: 'One link on each line. What is written next to it can stay.\n\nhttps://…', video: 'One link on each line. What is written next to it can stay.\n\nhttps://…' }
+function ReadList({ at, close, first, as }: { at: string, close: () => void, first: string, as: Reading['kind'] }) {
+  const [text, set] = useState(first), [what, setWhat] = useState(as), [lines, setLines] = useState<Line[]>(), [status, setStatus] = useState<'read' | 'want'>('read'), [only, setOnly] = useState<'found' | 'unsure' | 'none'>(), [guessing, setGuessing] = useState(false), going = useRef(0), model = !!useRun('@public', 'audience', {}).value?.model.chat
   useRay(at + '/reading', 2); useEffect(() => () => { going.current++ }, [])
   const put = (id: number, x: Partial<Line>) => setLines(all => all?.map(l => l.id === id ? { ...l, ...x } : l)), picked = (hit: Hit) => hit.state === 'found' ? hit.books.map(b => b.url) : []
-  const look = async (l: { id: number, text: string }, run: number) => { try { const [hit] = await nexus.run('@public', 'books', { lines: [l.text] }); if (run === going.current) put(l.id, { hit, on: picked(hit), error: undefined }); return hit } catch (e) { if (run === going.current) put(l.id, { error: (e as Error).message }) } }
+  // Only what was said of the line as it is now: it can have been written otherwise since.
+  const said = (l: { id: number, text: string }, run: number, x: Partial<Line>) => { if (run === going.current) setLines(all => all?.map(y => y.id === l.id && y.text === l.text ? { ...y, ...x } : y)) }
+  const look = async (l: { id: number, text: string }, run: number) => { try { const [hit] = await nexus.run('@public', 'books', { lines: [l.text], kind: what }); said(l, run, { hit, on: picked(hit), error: undefined }); return hit } catch (e) { said(l, run, { error: (e as Error).message }) } }
+  const guess = async (some: { id: number, text: string }[], run: number) => { const got = await nexus.run('@public', 'books', { lines: some.map(l => l.text), kind: what, guess: true }).catch(() => []); got.forEach((hit, j) => { if (hit.state !== 'none') said(some[j], run, { hit, on: picked(hit) }) }) }
+  /** A line written otherwise is looked up again, all the way. */
+  const again = async (l: Line, text: string) => { const now = { id: l.id, text }, run = going.current; put(l.id, { text, edit: false, changed: true, hit: undefined, error: undefined, on: [] }); const hit = await look(now, run); if (model && hit && hit.state !== 'found') await guess([now], run) }
   const start = async () => {
     const run = ++going.current, all = linesOf(text).map((text, id): Line => ({ id, text, on: [] })), next = [...all], left: Line[] = []; setLines(all); setOnly(undefined)
     await Promise.all(Array.from({ length: 6 }, async () => { for (let l; run === going.current && (l = next.shift());) { const hit = await look(l, run); if (hit && hit.state !== 'found') left.push(l) } }))
     if (!model || run !== going.current) return
     // What is only described, a model may know.
-    setGuessing(true); for (let i = 0; i < left.length && run === going.current; i += 20) { const some = left.slice(i, i + 20), got = await nexus.run('@public', 'books', { lines: some.map(l => l.text), guess: true }).catch(() => []); got.forEach((hit, j) => { if (hit.state !== 'none' && run === going.current) put(some[j].id, { hit, on: picked(hit) }) }) } setGuessing(false)
+    setGuessing(true); for (let i = 0; i < left.length && run === going.current; i += 20) await guess(left.slice(i, i + 20), run); setGuessing(false)
   }
   // Each book once: it counts where it is said first.
   const taken = new Map<string, number>(), name = (b: Hit['books'][number]) => bare(b.title.split(/:\s/)[0]) + '/' + bare(b.by[0]).split(' ').at(-1)
@@ -121,22 +130,23 @@ function ReadList({ at, close, first }: { at: string, close: () => void, first: 
   const had = (b: Hit['books'][number]) => onShelf(at, { title: b.title, by: b.by.join(', '), url: b.url }), twice = (l: Line, b: Hit['books'][number]) => { const id = taken.get(b.url) ?? taken.get(name(b)); return id !== undefined && id !== l.id ? id : undefined }
   const chosen = (lines ?? []).flatMap(l => (l.hit?.books ?? []).filter(b => l.on.includes(b.url) && twice(l, b) === undefined && !had(b))), looked = (lines ?? []).filter(l => l.hit || l.error).length, busy = !!lines && looked < lines.length
   const kind = (l: Line) => l.on.length || l.hit?.state === 'found' ? 'found' : l.hit?.state ?? (l.error ? 'none' : undefined), count = (k: string) => (lines ?? []).filter(l => kind(l) === k).length
+  const many = chosen.length === 1 ? 'one ' + MANY[what][0] : `${chosen.length} ${MANY[what][1]}`
   const add = () => {
-    nexus.commit(...chosen.flatMap(b => commits(nexus.graph, `${at}/reading/${uuid().slice(0, 12)}`, { title: b.title, by: b.by.slice(0, 3).join(', ') || undefined, url: b.url, image: b.image || undefined, of: b.pages, at: status === 'read' ? b.pages : undefined, kind: 'book', status })))
-    nexus.say(`${chosen.length === 1 ? 'One book' : `${chosen.length} books`} added to your shelf`); close()
+    nexus.commit(...chosen.flatMap(b => commits(nexus.graph, `${at}/reading/${uuid().slice(0, 12)}`, { title: b.title, by: b.by.slice(0, 3).join(', ') || undefined, url: b.url, image: b.image || undefined, of: b.pages, at: status === 'read' ? b.pages : undefined, kind: b.kind ?? what, status })))
+    nexus.say(`${many[0].toUpperCase() + many.slice(1)} added to your shelf`); close()
   }
-  if (!lines) return <Dialog title="Paste a list" wide close={close}><textarea className="editor lists" autoFocus placeholder={'One book on each line, however you wrote it down:\n\nGödel, Escher, Bach - Hofstadter\n1984 (orwell) 5/5\nThe Order of Time, read in march'} value={text} onChange={e => set(e.target.value)} />
-    <div className="flex" style={{ marginTop: 12 }}><span className="small dimmer grow">Numbers, dates, ratings and remarks can stay. A Goodreads export works as well.</span><button className="btn main" disabled={!linesOf(text).length} onClick={() => void start()}>Look them up</button></div></Dialog>
+  if (!lines) return <Dialog title="Paste a list" wide close={close}><div className="seg" style={{ marginBottom: 10 }}>{(['book', 'paper', 'post', 'video'] as const).map(k => <button key={k} className={k === what ? 'on' : ''} onClick={() => setWhat(k)}>{MANY[k][1]}</button>)}</div><textarea className="editor lists" autoFocus placeholder={SAMPLE[what]} value={text} onChange={e => set(e.target.value)} />
+    <div className="flex" style={{ marginTop: 12 }}><span className="small dimmer grow">{what === 'book' ? 'Numbers, dates, ratings and remarks can stay. A Goodreads export works as well.' : what === 'paper' ? 'Looked up at Crossref, OpenAlex and arXiv.' : ''}</span><button className="btn main" disabled={!linesOf(text).length} onClick={() => void start()}>Look them up</button></div></Dialog>
   const Mark = ({ l }: { l: Line }) => { const out = [], x = l.text; let i = 0; for (const [a, b] of l.hit?.state === 'none' ? [] : l.hit?.words ?? []) { if (a > i) out.push(x.slice(i, a)); out.push(<mark key={a}>{x.slice(a, b)}</mark>); i = b } out.push(x.slice(i)); return <>{out}</> }
   return <Dialog title="Paste a list" wide close={close}><div className="found-bar"><div className="bar"><i style={{ width: looked / lines.length * 100 + '%' }} /></div>
-      <div className="flex wrap">{([['found', 'found'], ['unsure', 'to choose'], ['none', 'not a book I know']] as const).map(([k, say]) => <button key={k} className={`chip ${k}${only === k ? ' on' : ''}`} aria-pressed={only === k} onClick={() => setOnly(only === k ? undefined : k)}><i />{count(k)} {say}</button>)}<span className="small dimmer grow" role="status">{busy ? `Looking, ${looked} of ${lines.length}` : guessing ? 'Thinking about the rest' : ''}</span><button className="btn bare" onClick={() => { going.current++; setGuessing(false); setLines(undefined) }}>Change the list</button></div></div>
-    <div className="lined">{lines.filter(l => !only || kind(l) === only).map(l => { const k = kind(l); return <div key={l.id} className={`row ${k ?? 'busy'}`}>
-      <div className="said">{l.edit ? <input className="field" autoFocus defaultValue={l.text} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.stopPropagation(); put(l.id, { edit: false }) } }} onBlur={e => { const x = e.target.value.trim(); if (!x || x === l.text) return put(l.id, { edit: false }); put(l.id, { text: x, edit: false, hit: undefined, on: [] }); void look({ id: l.id, text: x }, going.current) }} /> : <button title="Write it otherwise and look again" onClick={() => put(l.id, { edit: true })}><Mark l={l} /></button>}</div>
+      <div className="flex wrap">{([['found', 'found'], ['unsure', 'to choose'], ['none', `not a ${MANY[what][0]} I know`]] as const).map(([k, say]) => <button key={k} className={`chip ${k}${only === k ? ' on' : ''}`} aria-pressed={only === k} onClick={() => setOnly(only === k ? undefined : k)}><i />{count(k)} {say}</button>)}<span className="small dimmer grow" role="status">{busy ? `Looking, ${looked} of ${lines.length}` : guessing ? 'Thinking about the rest' : ''}</span><button className="btn bare" onClick={() => { going.current++; setGuessing(false); setLines(undefined) }}>Change the list</button></div></div>
+    <div className="lined">{lines.filter(l => !only || l.changed || l.edit || kind(l) === only).map(l => { const k = kind(l); return <div key={l.id} className={`row ${k ?? 'busy'}`}>
+      <div className="said">{l.edit ? <input className="field" autoFocus defaultValue={l.text} aria-label="Write it otherwise" onKeyDown={e => { const x = e.currentTarget.value.trim(); if (e.key === 'Enter' && x) void again(l, x); if (e.key === 'Escape') { e.stopPropagation(); e.currentTarget.value = l.text; put(l.id, { edit: false }) } }} onBlur={e => { const x = e.target.value.trim(); if (x && x !== l.text) void again(l, x); else put(l.id, { edit: false }) }} /> : <button title="Write it otherwise and look again" onClick={() => put(l.id, { edit: true })}><Mark l={l} /></button>}</div>
       <span className="sign" aria-label={k === 'found' ? 'Found' : k === 'unsure' ? 'Choose' : k ? 'Nothing found' : 'Looking'}>{k === 'found' ? '✓' : k === 'unsure' ? '?' : k ? '–' : '…'}</span>
       <div className="got">{l.hit?.state !== 'none' && l.hit?.books.map(b => { const there = had(b), other = twice(l, b), on = l.on.includes(b.url) && !there && other === undefined; return <button key={b.url} role="checkbox" aria-checked={on} disabled={!!there || l.on.includes(b.url) && other !== undefined} className={'book' + (on ? ' on' : '')} onClick={() => put(l.id, { on: l.on.includes(b.url) ? l.on.filter(x => x !== b.url) : l.hit!.state === 'unsure' ? [b.url] : [...l.on, b.url] })}>
-        <span className="tick" aria-hidden>{on ? '✓' : ''}</span><Cover src={b.image.replace('-M.jpg', '-S.jpg')} title={b.title} /><span className="grow"><b>{b.title}</b><span className="small dim">{[b.by.slice(0, 2).join(', '), b.year].filter(Boolean).join(' · ')}</span>{there ? <span className="small link">Already on your shelf</span> : l.on.includes(b.url) && other !== undefined ? <span className="small link">The same as “{(lines.find(x => x.id === other)?.text ?? '').slice(0, 40)}”</span> : null}</span></button> })}
-        {k === 'none' && <span className="small dimmer">{l.error ?? 'Left out. Press the line to write it otherwise.'}</span>}</div></div> })}</div>
-    <div className="flex found-end"><div className="seg">{(['read', 'want'] as const).map(x => <button key={x} className={status === x ? 'on' : ''} onClick={() => setStatus(x)}>{x === 'read' ? 'I read these' : 'I want to read these'}</button>)}</div><button className="btn main right" disabled={!chosen.length} onClick={add}>Add {chosen.length === 1 ? 'one book' : `${chosen.length} books`}</button></div></Dialog>
+        <span className="tick" aria-hidden>{on ? '✓' : ''}</span><Cover src={b.image.replace('-M.jpg', '-S.jpg')} title={b.title} /><span className="grow"><b>{b.title}</b><span className="small dim">{[b.by.slice(0, 2).join(', ') + (b.by.length > 2 ? ' and others' : ''), b.venue, b.year].filter(Boolean).join(' · ')}</span>{there ? <span className="small link">Already on your shelf</span> : l.on.includes(b.url) && other !== undefined ? <span className="small link">The same as “{(lines.find(x => x.id === other)?.text ?? '').slice(0, 40)}”</span> : null}</span></button> })}
+        {k === 'none' && <span className="small dimmer">{l.error ?? ((what === 'post' || what === 'video') && !/https?:/.test(l.text) ? 'Left out: it needs a link.' : 'Left out. Press the line to write it otherwise.')}</span>}{!k && l.changed && <span className="small dimmer">Looking again…</span>}</div></div> })}</div>
+    <div className="flex found-end"><div className="seg">{(['read', 'want'] as const).map(x => <button key={x} className={status === x ? 'on' : ''} onClick={() => setStatus(x)}>{x === 'read' ? 'I read these' : 'I want to read these'}</button>)}</div><button className="btn main right" disabled={!chosen.length} onClick={add}>Add {many}</button></div></Dialog>
 }
 
 /** Who read what: things by how many read them, and the people against each other. */

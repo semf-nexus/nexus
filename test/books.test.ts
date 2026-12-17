@@ -18,3 +18,14 @@ test('a name, a remark or a doubt is not', () => {
 test('what is asked leaves out what a list has around it', () => {
   assert.equal(tidy('  12. [x] **Dune** https://a.org/x'), 'Dune'); assert.equal(tidy('1984'), '1984'); assert.equal(tidy('- 2001: A Space Odyssey'), '2001: A Space Odyssey'); assert.ok(questions('Dune, great read 5/5').includes('dune')); assert.ok(says('loved the idiot so much', 'The Idiot')); assert.ok(!says('the one with ants', 'Dune'))
 })
+test('a title and what it is about, together or each by itself', () => {
+  const some = [book('Sapiens', 'Yuval Noah Harari', 6400), book('Sapiens', 'Book Summary', 28, ['Sapiens: A Brief History of Humankind']), book('Chaos', 'James Gleick', 320, ['Chaos: Making a New Science']), book('Chaos', 'Someone Else', 300, ['Chaos: A Short Introduction']), book('Sync', 'Steven Strogatz', 55)]
+  const by = (line: string) => { const x = judge(line, some); return x.state === 'found' ? x.books[0].by[0] : x.state }
+  for (const x of ['Sapiens: A Brief History of Humankind', 'Sapiens - a brief history of humankind']) assert.equal(by(x), 'Yuval Noah Harari', x)
+  assert.equal(by('Chaos: Making a New Science'), 'James Gleick'); assert.equal(by('Making a New Science'), 'James Gleick'); assert.equal(by('Sync: The Emerging Science of Spontaneous Order'), 'Steven Strogatz'); assert.notEqual(by('Sync: Sarah liked it'), 'Steven Strogatz')
+  const asked = questions('Sapiens: A Brief History of Humankind - Harari'); for (const x of ['sapiens', 'a brief history of humankind', 'sapiens harari', 'a brief history of humankind harari']) assert.ok(asked.includes(x), x)
+})
+test('a paper is found the way it is cited', () => {
+  const some = [book('Attention Is All You Need', 'Ashish Vaswani', 9000), book('Emergence', 'Someone', 900)]
+  assert.equal(judge('Vaswani, A., Shazeer, N., et al. (2017). Attention is all you need. NeurIPS 30, 5998–6008.', some, 'paper').state, 'found'); assert.notEqual(judge('Emergence', some, 'paper').state, 'found')
+})

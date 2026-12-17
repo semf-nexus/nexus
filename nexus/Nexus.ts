@@ -129,8 +129,8 @@ export type Programs = {
   map: (a: {}) => { nodes: MapNode[], near: [number, number, number][], links: MapLink[] }
   people: (a: { text?: string }) => Person[]
   related: (a: {}) => (Person & { score: number, shared: string[] })[]
-  /** Which books these lines are, and which words of each line said so; `guess` asks a model about what is only described. */
-  books: (a: { lines: string[], guess?: boolean }) => { state: 'found' | 'unsure' | 'none', books: { title: string, by: string[], url: string, image: string, year?: number, pages?: number }[], words: [number, number][] }[]
+  /** Which books (or papers; of posts and videos, what their links lead to) these lines are, and which words of each line said so; `guess` asks a model about what is only described. */
+  books: (a: { lines: string[], kind?: Reading['kind'], guess?: boolean }) => { state: 'found' | 'unsure' | 'none', books: { title: string, by: string[], url: string, image: string, year?: number, pages?: number, venue?: string, kind?: Reading['kind'] }[], words: [number, number][] }[]
   work: (a: { text: string, kind?: string }) => { title: string, by: string, url: string, about: string, image: string, pages?: number }[]
   readers: (a: {}) => { work: string, title: string, by: string, image?: string, wikipedia?: string, readers: { who: string, name: string, status: string, at: number, of: number, thoughts: string, reading: string }[] }[]
   preview: (a: { url: string }) => Preview

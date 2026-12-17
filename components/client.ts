@@ -221,7 +221,7 @@ export const nearness = { z: 1 }
 const listeners = new Set<() => void>()
 if (typeof window !== 'undefined') addEventListener('popstate', () => listeners.forEach(f => f()))
 /** Whoever draws the canvas flies there, if it can; asking is done over wherever one is. */
-export const travel: { to?: (path: string) => boolean, ask?: (text: string) => void, show?: (what: 'import' | 'settings', given?: any) => void, see?: (b: { x: number, y: number, w: number, h: number }) => void, near?: (e: Element) => void
+export const travel: { to?: (path: string) => boolean, ask?: (text: string) => void, show?: (what: 'import' | 'settings', given?: any) => void, /** Adding what one read: outside of the shelf, which can go out of sight. */ read?: () => void, see?: (b: { x: number, y: number, w: number, h: number }) => void, near?: (e: Element) => void
   /** Files, onto the board one is at; or kept until one is at one's own. */
   put?: (files: File[], into: string) => boolean, waiting?: { files: File[], into: string }
   /** Where what is brought in goes: the project that is selected, or else where one is. */

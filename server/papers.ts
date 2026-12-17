@@ -7,7 +7,7 @@ import { get, json } from './net.ts'
 export type Paper = { title: string, by: string[], year?: number, venue?: string, cited?: number, doi?: string, arxiv?: string }
 const ARXIV = /(?:arxiv\.org\/(?:abs|pdf|html)\/|arxiv[.:]\s*|^\s*)(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?(?:\.pdf)?(?=$|[\s?#])/i
 export const arxivId = (x: string) => ARXIV.exec(x)?.[1].toLowerCase()
-const doiOf = (x: unknown) => /10\.\d{4,9}\/\S+/.exec(String(x ?? ''))?.[0].toLowerCase()
+export const doiOf = (x: unknown) => /10\.\d{4,9}\/\S+/.exec(String(x ?? ''))?.[0].replace(/[.,;)\]]+$/, '').toLowerCase()
 const clean = (x: unknown) => unescape(String(x ?? '').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim()
 const norm = (x: string) => x.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 const surname = (x: string) => norm(x).split(' ').pop() ?? ''
@@ -68,6 +68,21 @@ export async function papers(q: string): Promise<Paper[]> {
   // Nobody waits long for the slowest; what it says is there the next time.
   const soon = (x: Promise<Paper[]>) => Promise.race([x.catch(() => [] as Paper[]), wait(6000).then(() => [] as Paper[])])
   return merge(await Promise.all([soon(ask('arXiv', q, arxiv)), soon(ask('OpenAlex', q, openalex)), soon(ask('Crossref', q, crossref))]), q).slice(0, 12)
+}
+// For a list: one of them at a time, a few questions at once, asked again when it is too much. Not answering is said.
+let going = 0; const next: (() => void)[] = []
+export async function papersFor(q: string, at: 'Crossref' | 'OpenAlex' | 'arXiv'): Promise<Paper[]> {
+  const id = arxivId(q), doi = doiOf(q), own = /^10\.48550\/arxiv\.(.+)$/.exec(doi ?? '')?.[1], number = id ?? own
+  if (going >= 3) await new Promise<void>(f => next.push(f)); else going++
+  try {
+    for (let n = 0; ; n++) try {
+      const key = (number ?? doi ? 'number ' + (number ?? doi) : `list ${at} ${norm(q)}`), had = kept.get(key); if (had && had.until > Date.now()) return await had.value
+      // What is on arXiv is known to OpenAlex by the DOI it has there, without waiting in line.
+      const value = number ? json(`https://api.openalex.org/works/doi:10.48550/arxiv.${number}${config.openalex ? '?api_key=' + config.openalex : ''}`).then(w => [{ ...fromOpenAlex(w), doi: undefined, arxiv: number }], () => askArxiv({ id_list: number }))
+        : doi ? json(`https://api.crossref.org/works/${encodeURIComponent(doi)}`).then(x => [fromCrossref(x.message)]) : at === 'arXiv' ? arxiv(q) : at === 'OpenAlex' ? openalex(q.replace(/[^\p{L}\p{N}' -]+/gu, ' ')) : crossref(q)
+      if (kept.size > 1000) kept.clear(); kept.set(key, { until: Date.now() + 36e5, value }); value.catch(() => kept.delete(key)); return merge([await value], q)
+    } catch (e) { if (n > 1 || at === 'arXiv' || /40[04]/.test((e as Error).message)) throw e; await wait(1500 * (n + 1)) }
+  } finally { const f = next.shift(); if (f) f(); else going-- }
 }
 /** Its own address: where everyone can read it, when there is such a place. */
 export const paperUrl = (p: Paper) => p.arxiv ? `https://arxiv.org/abs/${p.arxiv}` : `https://doi.org/${p.doi}`
