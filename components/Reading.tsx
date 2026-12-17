@@ -1,8 +1,9 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { commits } from '../ray/Ray.ts'
-import type { Programs, Reading } from '../nexus/Nexus.ts'
-import { nexus, ray, safe, useMe, useRay, useRun, useVersion, uuid } from './client.ts'
+import { fileUrl, type FileAbout, type Programs, type Reading } from '../nexus/Nexus.ts'
+import { FileCover, PdfPage } from './Files.tsx'
+import { nexus, ray, safe, travel, upload, useMe, useRay, useRun, useVersion, uuid } from './client.ts'
 import { Access, Dialog, Edit, Go, Icon, Who } from './ui.tsx'
 import { Share } from './Share.tsx'
 import { Markdown } from './Markdown.tsx'
@@ -45,15 +46,28 @@ export function Shelf({ at }: { at: string }) {
 }
 type Readers = Awaited<ReturnType<Programs['readers']>>[number]['readers']
 function Row({ at, own, others }: { at: string, own: boolean, others: Readers }) {
-  const r = useRay<Reading>(at, 1), w = r.wikipedia.one, title = r.title.one ?? '', read = r.status.one === 'read'
-  return <div className="line reads"><Cover src={r.image.one || w?.image} title={title} /><div className="grow">
+  const r = useRay<Reading>(at, 1), [share, setShare] = useState(false), w = r.wikipedia.one, title = r.title.one ?? '', read = r.status.one === 'read'
+  return <div className="line reads"><Paper at={at} title={title} image={r.image.one || w?.image} own={own} /><div className="grow">
     <div className="flex" style={{ alignItems: 'flex-start' }}><div className="grow"><div>{safe(r.url.one) ? <a className="name" href={safe(r.url.one)} target="_blank" rel="noopener noreferrer">{title}</a> : <span className="name">{title}</span>}</div><div className="dim small">{r.by.one}</div></div>
+      {r.file.one ? <><Access at={at + '/file'} word={false} open={own ? () => setShare(true) : undefined} /><a className="act" href={fileUrl(at + '/file') + '?download'} download title="Download" aria-label={`Download ${title}`}><Icon name="import" /></a></> : own && <label className="act" title="Add the paper or book itself: a PDF or an ebook. Only you see it, until you share it" aria-label={`Add the file of ${title}`}><Icon name="clip" /><input type="file" hidden accept=".pdf,.epub,.djvu,.mobi,.azw3,.ps" onChange={e => { const f = e.target.files?.[0]; if (f) void attach(at, f) }} /></label>}
       {own && <><button className={'act' + (read ? ' on' : '')} title={read ? 'Not done after all' : 'Done'} aria-label="Done" aria-pressed={read} onClick={() => r.status.set(read ? 'reading' : 'read')}><Icon name="check" /></button><button className="act bad" title="Remove" aria-label={`Remove ${title}`} onClick={() => confirm(`Remove “${title}” from what you read?`) && r.drop()}><Icon name="trash" /></button></>}</div>
     {own ? <Place r={r} title={title} /> : <div className="flex" style={{ margin: '7px 0' }}><Far at={r.at.one} of={r.of.one} status={r.status.one} /></div>}
     {w && <div className="flex" style={{ gap: 2, margin: '5px 0' }}><a className="tag" href={safe(w.url)} target="_blank" rel="noopener noreferrer" title={w.about}>W {w.title}</a>{own && <button className="act small" title="This isn't the right article" aria-label="This isn't the right article" onClick={() => r.wikipedia.set(null as any)}><Icon name="close" /></button>}</div>}
     <Edit value={r.thoughts.one ?? ''} set={x => x ? r.thoughts.set(x) : r.thoughts.remove()} may={own} many placeholder="What do you think of it?"><div className="small dim"><Markdown text={r.thoughts.one ?? ''} /></div></Edit>
-    {others.length > 0 && <div className="small dim flex wrap" style={{ marginTop: 5 }}>Also: {others.slice(0, 8).map(o => <span key={o.reading} className="flex" style={{ gap: 4 }}><Who at={o.who} size={18} /><span className="dimmer">{o.status === 'reading' ? far(o.at, o.of) || 'reading' : STATUS[o.status]?.toLowerCase()}</span></span>)}</div>}
+    {others.length > 0 && <div className="small dim flex wrap" style={{ marginTop: 5 }}>Also: {others.slice(0, 8).map(o => <span key={o.reading} className="flex" style={{ gap: 4 }}><Who at={o.who} size={18} /><span className="dimmer">{o.status === 'reading' ? far(o.at, o.of) || 'reading' : STATUS[o.status]?.toLowerCase()}</span></span>)}</div>}{share && <Share at={at + '/file'} close={() => setShare(false)} />}
   </div></div>
+}
+const attach = async (at: string, f: File) => { try { nexus.commit(nexus.graph.set(at + '/file/.who', '@none')); await upload(at + '/file', f) } catch (e) { nexus.say((e as Error).message) } }
+/** What someone reads, as it looks: the page they are on. Pressing it goes there, and from there one can go on through it. */
+export function Paper({ at, title, image, own = nexus.me === at.split('/')[0] }: { at: string, title: string, image?: unknown, own?: boolean }) {
+  const r = useRay<Reading>(at, 1), f = r.file.one, about = useRay(f ? at + '/file' : '', 1).about.one as FileAbout | undefined, box = useRef<HTMLDivElement>(null), z = useVersion('~zoom'), [wide, setWide] = useState(0), [turned, turn] = useState<number>()
+  useLayoutEffect(() => setWide(box.current?.getBoundingClientRect().width ?? 0), [z, !!f, about?.drawn])
+  if (!f || !about?.drawn && f.type !== 'application/pdf') return f && about ? <FileCover at={at + '/file'} title={title} image={image} /> : <Cover src={image} title={title} />
+  const of = about?.pages || Number(r.of.one) || 1, own_ = Math.min(of, Math.max(1, r.status.one === 'read' ? 1 : Number(r.at.one) || 1)), n = turned ?? own_, large = wide > 240
+  const go = (to: number) => { to = Math.min(of, Math.max(1, to)); turn(to); if (own && to > (Number(r.at.one) || 0) && r.status.one !== 'read' && (!r.of.one || Number(r.of.one) === of)) r.at.set(to) }
+  return <div ref={box} className="cover paper" style={{ aspectRatio: `${about?.w ?? 612} / ${about?.h ?? 792}` }} onClick={e => { if (!large) { e.stopPropagation(); travel.near?.(box.current!) } }} title={large ? undefined : 'Look at it'} role={large ? undefined : 'button'}>
+    <PdfPage at={at + '/file'} n={n} px={wide} about={about} title={title} />
+    {large && of > 1 && <div className="turn" onPointerDown={e => e.stopPropagation()}><button disabled={n <= 1} aria-label="The page before" onClick={() => go(n - 1)}>‹</button><span>{n} of {of}</span><button disabled={n >= of} aria-label="The next page" onClick={() => go(n + 1)}>›</button></div>}</div>
 }
 /** Which page one is on, of how many: slid there. The last page is having read it. */
 export function Place({ r, title }: { r: any, title: string }) {

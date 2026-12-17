@@ -1,4 +1,5 @@
 // Who there is, what they are about, what they read, and following them.
+import { paper } from './files.ts'
 import { allows, caller as callerOf, type Caller } from '../../ray/Access.ts'
 import { ref } from '../../ray/Ray.ts'
 import { uuid } from '../../ray/Location.ts'
@@ -66,6 +67,8 @@ async function article(title: string, by: string, kind: string) {
     return named && (surname && about.includes(surname) || (work && (!surname || kind !== 'book')))
   })
 }
+// Papers that were on a shelf before they came with one.
+setTimeout(async () => { for (const p of players()) for (const r of graph.children(p + '/reading')) { const at = `${p}/reading/${r}`, url = value(at + '/url')[0] ?? ''; if (url && value(at + '/kind')[0] === 'paper' && !graph.has(at + '/file')) { await paper(at, url, doi(url)).catch(() => {}); await new Promise(f => setTimeout(f, 2000)) } } }, 6000).unref()
 const doi = (x: string) => /\b10\.\d{4,9}\/[^\s"<>?#]+/.exec(x)?.[0].replace(/[.,)]+$/, '').toLowerCase()
 const address = (x: string) => { try { const u = new URL(x); return (u.hostname.replace(/^www\./, '') + u.pathname.replace(/\/$/, '')).toLowerCase() } catch { return '' } }
 async function recognise(at: string) {
@@ -103,7 +106,7 @@ async function paged(at: string) {
 setTimeout(async () => { for (const p of players()) for (const r of graph.children(p + '/reading')) if (!graph.has(`${p}/reading/${r}/of`)) { await paged(`${p}/reading/${r}`); await new Promise(f => setTimeout(f, 1000)) } }, 3000).unref()
 when('@{p}/reading/{r}/{field}', ({ p, r, field }, c) => {
   const at = `@${p}/reading/${r}`
-  if (['title', 'by', 'url', 'kind'].includes(field) || (field === 'wikipedia' && c.who !== '@nexus')) quiet('recognise ' + at, 900, () => { void recognise(at); void paged(at) })
+  if (['title', 'by', 'url', 'kind'].includes(field) || (field === 'wikipedia' && c.who !== '@nexus')) quiet('recognise ' + at, 900, () => { void recognise(at).then(() => paged(at)); if (value(at + '/kind')[0] !== 'book') void paper(at, value(at + '/url')[0] ?? '', doi(value(at + '/url')[0] ?? '')) })
 })
 
 // ---- Following ----

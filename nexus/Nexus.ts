@@ -6,7 +6,9 @@ import type { Ref } from '../ray/Ray.ts'
 export const NAME = process.env.NEXT_PUBLIC_NAME || 'Nexus'
 
 export type Each<T> = { [id: string]: T }
-export type File = { file: string, name: string, type: string, size: number }
+export type File = { file: string, name: string, type: string, size: number, from?: string }
+/** What was read in a file: `of` which, how many pages (or chapters) and how large, whether there are pictures of them, and how much is written in it. */
+export type FileAbout = { of: string, pages?: number, w?: number, h?: number, drawn?: boolean, title?: string, by?: string, words?: number }
 
 export type Player = {
   handle: string, name: string, about: string, avatar: string | File, sites: string
@@ -59,15 +61,38 @@ export type Comment = { x: number, y: number, text: string, resolved: boolean, r
 export type Import = {
   kind: string, title: string, url: string
   status: string, error: string, count: number, revision: string
+  /** What is being done, in words; when it was last the same as where it came from; how many notes that no longer has, when so many are gone that it is asked about. */
+  doing: string, synced: number, missing: number
+  /** The folder on someone's computer it is kept the same as. */
+  folder: string
+  /** How it is best seen, and why: decided by what is in it. Whoever looks can choose otherwise, for themselves. */
+  way: string, why: string
+  /** What its notes are about. */
+  topics: Each<{ title: string, about: string, n: number, kind: string, in: Ref }>
   /** A field of its own, so listing notes doesn't load them. */
   pages: Each<Note>
 }
-export type Note = { title: string, path: string, url: string, tags: string, links: Ref, content: { text: string, file: File } }
+export type Note = {
+  /** `loose`: an image that no note shows, and so is something by itself. */
+  loose: boolean
+  title: string, path: string, url: string, tags: string, links: Ref, content: { text: string, file: File }
+  /** What it was where it came from, the last time: what is different here since was written here. */
+  from: From
+  /** The topic it is in, and how telling it is for it: the most comes first. */
+  in: Ref, n: number
+  /** The note it is a detail of: it lies around that one, smaller. */
+  up: Ref
+  /** When it is of. */
+  when: number
+}
+export type From = { text?: string, title?: string, tags?: string[], stamp?: string }
 
 export type Reading = {
   title: string, by: string, kind: 'book' | 'paper' | 'post' | 'video', url: string, image: string
   status: 'want' | 'reading' | 'read' | 'stopped'
   at: number, of: number, thoughts: string
+  /** The paper or book itself. */
+  file: File
   wikipedia: { title: string, url: string, about?: string, image?: string } | null
   /** The same thing read by others has the same work. */
   work: string
@@ -99,9 +124,14 @@ export type Programs = {
   preview: (a: { url: string }) => Preview
   /** An image of another site, as a data: address, for a picture of a board. */
   image: (a: { url: string }) => string
-  import: (a: { kind: string, source?: string, token?: string, boards?: boolean }) => { at: string }
-  indexed: (a: { boards?: boolean }) => null
-  boards: (a: {}) => { count: number }
+  import: (a: { kind: string, source?: string, token?: string, topics?: boolean }) => { at: string }
+  /** Files on someone's computer, each with a stamp that changes when it does: which import they are, and which are wanted. */
+  sync: (a: { at?: string, kind: string, title: string, files: [string, string][], whole: boolean, folder?: string }) => { at: string, want: string[], gone: number, had: boolean }
+  take: (a: { pages: { path: string, stamp: string, text?: string }[] }) => null
+  /** Of these files that aren't notes, the ones that aren't here as they are, and where each goes. */
+  pictures: (a: { files: [string, string][] }) => [string, string][]
+  indexed: (a: { topics?: boolean, sure?: boolean }) => null
+  topics: (a: { again?: boolean }) => { count: number }
   history: (a: {}) => { when: number, who: string, count: number, what: string[] }[]
   restore: (a: { when: number }) => { count: number }
   backlinks: (a: {}) => { at: string, title: string, kind: string }[]

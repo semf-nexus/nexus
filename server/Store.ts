@@ -2,7 +2,8 @@
 // keeps when it was removed, so any location can be read as it was.
 import { DatabaseSync } from 'node:sqlite'
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync, createReadStream } from 'node:fs'
+import { once } from 'node:events'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, createReadStream, createWriteStream, renameSync, rmSync } from 'node:fs'
 import { join as path } from 'node:path'
 import { Graph, type Commit, type Entry, type Value } from '../ray/Graph.ts'
 import { SYSTEM } from '../ray/Access.ts'
@@ -102,6 +103,15 @@ export class Store implements Instance {
     if (!existsSync(to)) writeFileSync(to, bytes)
     return hash
   }
-  read(hash: string) { return createReadStream(path(config.data, 'files', hash)) }
+  /** As it comes in, however large. */
+  async receive(from: AsyncIterable<Buffer>, most: number): Promise<{ file: string, size: number } | undefined> {
+    const half = path(config.data, 'files', '~' + randomBytes(12).toString('hex')), hash = createHash('sha256'), out = createWriteStream(half); let size = 0
+    try {
+      for await (const part of from) { size += part.length; if (size > most) return; hash.update(part); if (!out.write(part)) await once(out, 'drain') }
+      out.end(); await once(out, 'finish'); const file = hash.digest('hex'); renameSync(half, path(config.data, 'files', file)); return { file, size }
+    } finally { out.destroy(); rmSync(half, { force: true }) }
+  }
+  read(hash: string, part?: { start: number, end: number }) { return createReadStream(path(config.data, 'files', hash), part) }
+  bytes(hash: string) { return readFileSync(path(config.data, 'files', hash)) }
   has(hash: string) { return /^[0-9a-f]{64}$/.test(hash) && existsSync(path(config.data, 'files', hash)) }
 }

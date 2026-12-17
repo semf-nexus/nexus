@@ -8,6 +8,7 @@ import { fileUrl, type File } from '../nexus/Nexus.ts'
 import { tag as clean } from '../nexus/notes.ts'
 
 const P: Record<string, ReactNode> = {
+  map: <path d="M8 4a4.500 4.500 0 100 9 4.500 4.500 0 000-9zM17 8a3.200 3.200 0 100 6.400A3.200 3.200 0 0017 8zM12 15.500a2.700 2.700 0 100 5.400 2.700 2.700 0 000-5.400z" />, graph: <path d="M6 6.500L12 12l6-5M12 12v6M4.500 5a1.800 1.800 0 103.600 0 1.800 1.800 0 00-3.600 0zM16.500 6a1.800 1.800 0 103.600 0 1.800 1.800 0 00-3.600 0zM10.200 19.500a1.800 1.800 0 103.600 0 1.800 1.800 0 00-3.600 0z" />, folder: <path d="M3 6a1 1 0 011-1h5l2 3h9a1 1 0 011 1v9a1 1 0 01-1 1H4a1 1 0 01-1-1z" />,
   select: <path d="M5 3l14 8-6 2-3 6z" />, hand: <path d="M7 12V6a1.5 1.5 0 013 0v5-7a1.5 1.5 0 013 0v7-5.500a1.500 1.500 0 013 0V12V8.500a1.500 1.500 0 013 0V15a6 6 0 01-6 6h-1.500a6 6 0 01-4.700-2.300L4 14.500a1.500 1.500 0 012.300-1.900L7 13.300" />,
   draw: <path d="M4 20l1-5L16 4l4 4L9 19zM13 7l4 4" />, erase: <path d="M9 20l-5-5L14 5l6 6-9 9zM8 11l6 6M9 20h11" />, line: <path d="M5 19L19 5" />, arrow: <path d="M5 19L19 5M10 5h9v9" />,
   rectangle: <rect x="4" y="5" width="16" height="14" rx="1" />, ellipse: <ellipse cx="12" cy="12" rx="9" ry="7" />, diamond: <path d="M12 3l9 9-9 9-9-9z" />, text: <path d="M5 6V4h14v2M12 4v16M9 20h6" />,
@@ -17,7 +18,7 @@ const P: Record<string, ReactNode> = {
   search: <path d="M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5" />, bell: <path d="M6 17V11a6 6 0 0112 0v6l2 2H4zM10 21h4" />, globe: <path d="M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" />, lock: <path d="M6 11h12v9H6zM8 11V8a4 4 0 018 0v3" />, group: <path d="M9 11a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM2 20c0-4 3-6 7-6s7 2 7 6M16 4a3.500 3.500 0 010 7M18 14c2.500.5 4 2.500 4 6" />,
   settings: <path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500a2.500 2.500 0 100 5 2.500 2.500 0 000-5zM9 14.500a2.500 2.500 0 100 5 2.500 2.500 0 000-5z" />,
   person: <path d="M12 4a4 4 0 100 8 4 4 0 000-8zM4 21c0-5 4-7 8-7s8 2 8 7" />,
-  trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" />, check: <path d="M4 12.5l5.500 5.500L20 6.500" />,
+  clip: <path d="M20 11.500l-8.500 8.500a5 5 0 0 1-7-7L13 4.500a3.300 3.300 0 0 1 4.700 4.700l-8.400 8.400a1.600 1.600 0 0 1-2.300-2.300L14.500 8" />, trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" />, check: <path d="M4 12.5l5.500 5.500L20 6.500" />,
   more: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" />, close: <path d="M5 5l14 14M19 5L5 19" />, plus: <path d="M12 4v16M4 12h16" />, history: <path d="M4 5v5h5M4.500 10A8 8 0 1112 20c-3 0-5.500-1.500-7-4M12 8v4l3 2" />, share: <path d="M9 12l6-5M9 12l6 5M6 9a3 3 0 100 6 3 3 0 000-6zM18 3a3 3 0 100 6 3 3 0 000-6zM18 15a3 3 0 100 6 3 3 0 000-6z" />, open: <path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" />, import: <path d="M12 3v12M7 10l5 5 5-5M4 20h16" />, ref: <path d="M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1" />,
 }
 export const Icon = ({ name }: { name: string }) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{P[name] ?? P.note}</svg>

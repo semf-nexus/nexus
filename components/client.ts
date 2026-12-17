@@ -1,6 +1,7 @@
 'use client'
 // This page's instance: a mirror of what it may read, kept the same as the server's. What is assigned here is there at
 // once, and sent; if the server refuses it, it is undone.
+import { typeOf } from '../nexus/files.ts'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Graph, type Commit, type Entry, type Value } from '../ray/Graph.ts'
 import { allows, mayCommit, type Caller } from '../ray/Access.ts'
@@ -201,16 +202,18 @@ export function grant(at: string, who: Value, method: '' | '=' | '&=' = '') {
 }
 export async function upload(at: string, file: File | Blob, name = 'name' in file ? file.name : 'image.png') {
   await nexus.settled()
-  const got = await fetch('/file/' + at.split('/').map(encodeURIComponent).join('/'), { method: 'POST', body: file, headers: { 'content-type': file.type || 'application/octet-stream', 'x-name': encodeURIComponent(name) } })
+  const got = await fetch('/file/' + at.split('/').map(encodeURIComponent).join('/'), { method: 'POST', body: file, headers: { 'content-type': typeOf(name, file.type), 'x-name': encodeURIComponent(name) } })
   if (!got.ok) throw new Error(await got.text())
   return got.json() as Promise<import('../nexus/Nexus.ts').File>
 }
 
+/** How near one is to what is on the canvas, in steps. */
+export const nearness = { z: 1 }
 // ---- Where this page is ----
 const listeners = new Set<() => void>()
 if (typeof window !== 'undefined') addEventListener('popstate', () => listeners.forEach(f => f()))
 /** Whoever draws the canvas flies there, if it can; asking is done over wherever one is. */
-export const travel: { to?: (path: string) => boolean, ask?: (text: string) => void, show?: (what: 'import' | 'settings') => void } = {}
+export const travel: { to?: (path: string) => boolean, ask?: (text: string) => void, show?: (what: 'import' | 'settings', given?: any) => void, see?: (b: { x: number, y: number, w: number, h: number }) => void, near?: (e: Element) => void } = {}
 export function go(to: string, replace = false) {
   if (!replace && to.startsWith('/search') && travel.ask) return travel.ask(new URL(to, 'http://x').searchParams.get('q') ?? '')
   // These aren't somewhere: they open over wherever one is.

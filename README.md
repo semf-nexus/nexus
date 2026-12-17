@@ -54,3 +54,9 @@ can({ related: ({ at, caller }) => … })   // await nexus.run(at, 'related')
 ```
 
 **Websites on a board** are shown in a sandboxed frame by the browser. The server only fetches titles and imports, and never from addresses on its own network.
+
+## Notes, files and how they are seen
+
+- **Linked, not copied.** An Obsidian folder is held on to by the browser (Chrome, Edge) and looked at again while the site is open; Notion every 10 minutes, repositories hourly, feeds every 3 hours, websites daily. The same source again is the same import. What was changed here and there keeps both versions; when most is gone at once it is asked about.
+- **Topics and levels.** `programs/topics.ts` puts notes in topics, says which are details of which (`up`), and decides whether the directories or a general graph show them best (`way`, `why`): the chat model when there is one, otherwise by measuring. Map, Graph, Timeline and Folders are only ways of looking (`components/board/ways.ts`); what matters more is larger, so there is something to read at every distance.
+- **Files.** Anything kept with notes comes along, and any file can be dropped on a board. `programs/files.ts` reads the words of PDFs, EPUBs and office documents in a thread of its own, for search and topics. With `pdftoppm` (poppler-utils) on the server, pages of PDFs are pictures as sharp as one zooms in; without it the browser shows them. Papers one reads bring their own open copy (arXiv, OpenAlex). Everything can be downloaded: files as they are, notes as `.md`, an import as `.zip` (`/zip/…`).

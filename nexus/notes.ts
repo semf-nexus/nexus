@@ -18,12 +18,22 @@ export function parse(path: string, source: string): Parsed {
   const prose = text.replace(/```[\s\S]*?```|`[^`\n]*`/g, '')
   for (const m of prose.matchAll(/(?:^|[\s(])#([\p{L}_][\p{L}\p{N}_\/-]*)/gu)) tags.push(tag(m[1]))
   const links = [...prose.matchAll(/!?\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g)].map(m => m[1].trim())
-  for (const m of prose.matchAll(/\]\((?!https?:|#|mailto:)([^)\s]+\.md)(?:#[^)]*)?\)/g)) { try { links.push(decodeURIComponent(m[1])) } catch { links.push(m[1]) } }
+  for (const m of prose.matchAll(/\]\((?!https?:|#|mailto:)([^)\s]+\.\w{1,8})(?:#[^)]*)?\)/g)) { try { links.push(decodeURIComponent(m[1])) } catch { links.push(m[1]) } }
   const file = path.split('/').pop()!.replace(/\.(md|markdown|mdx|txt|org|rst)$/i, '').replace(/ [0-9a-f]{32}$/, '')
   const heading = /^#\s+(.+)$/m.exec(text.slice(0, 600))?.[1]
   return { title: (fields.title || (/^(readme|index|untitled)$/i.test(file) ? heading : '') || file || 'Untitled').slice(0, 300), text: text.trim(), tags: [...new Set(tags.filter(Boolean))].slice(0, 40), links: [...new Set(links)], fields }
 }
 export const tag = (x: string) => x.trim().replace(/^#/, '').toLowerCase().replace(/\s+/g, '-').slice(0, 60)
+/** Two texts that are the same have the same mark (cyrb53). */
+export function mark(text: string): string {
+  let a = 0xdeadbeef, b = 0x41c6ce57
+  for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677) }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909)
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36)
+}
+export const isImage = (path: string) => /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(path)
+/** Only a part of the note that shows it. */
+export const isPart = (path: string, loose: unknown) => isImage(path) && loose !== true
 export const isNote = (path: string) => /\.(md|markdown|mdx|txt|org|rst)$/i.test(path) && !/(^|\/)(\.|node_modules\/|__MACOSX)/.test(path)
 
 /** A page of a website, or an exported one, as markdown. */

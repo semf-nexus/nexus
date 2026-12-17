@@ -64,30 +64,28 @@ async function embedAll() {
   finally { busy = false }
 }
 export const embedded: (() => void)[] = []
-/** Settles once everything there is has a vector, or the model can't be reached. */
-export async function settled(ms = 120_000) { for (const until = Date.now() + ms; Date.now() < until && held.values().some(x => !x.vector);) await new Promise(f => setTimeout(f, 300)) }
 quiet('embed', 500, embedAll)
 
 // ---- What is indexed: where, and as what ----
 const value = (at: string) => [...new Set(graph.at(at).map(x => text(x.value)).values.filter(Boolean))]
 const again = (at: string, f: () => void) => quiet('index ' + at, 250, f)
-const note = (at: string) => index(at, 'note', value(at + '/title')[0] ?? '', [value(at + '/content/text').join('\n\n'), value(at + '/tags').map(x => '#' + x).join(' ')].filter(Boolean).join('\n\n'))
+const note = (at: string) => index(at, 'note', value(at + '/title')[0] ?? '', [value(at + '/content/text').join('\n\n'), ...value(at + '/content/file/in/words'), value(at + '/tags').map(x => '#' + x).join(' ')].filter(Boolean).join('\n\n'))
 const project = (at: string) => index(at, 'project', value(at + '/title')[0] ?? '', [value(at + '/about').join('\n\n'), value(at + '/tags').map(x => '#' + x).join(' ')].filter(Boolean).join('\n\n'))
 when('@{p}/notes/{i}/pages/{n}/**', ({ p, i, n }) => { const at = `@${p}/notes/${i}/pages/${n}`; again(at, () => note(at)) })
 when('@{p}/notes/{i}', ({ p, i }, c) => { if (c.drop) gone(`@${p}/notes/${i}`) })
-when('@{p}/reading/{r}/**', ({ p, r }) => { const at = `@${p}/reading/${r}`; again(at, () => index(at, 'reading', value(at + '/title')[0] ?? '', [value(at + '/by')[0], value(at + '/thoughts').join('\n')].filter(Boolean).join('\n\n'))) })
+when('@{p}/reading/{r}/**', ({ p, r }) => { const at = `@${p}/reading/${r}`; again(at, () => index(at, 'reading', value(at + '/title')[0] ?? '', [value(at + '/by')[0], value(at + '/thoughts').join('\n'), ...value(at + '/file/in/words')].filter(Boolean).join('\n\n'))) })
 when('@{p}/about', ({ p }) => { const at = `@${p}/about`; again(at, () => index(at, 'player', value(`@${p}/name`)[0] ?? p, value(at).join('\n\n'))) })
 // Projects hold projects, at any depth.
 store.follow((c: Commit) => {
   if (c.drop) return gone(c.at)
-  const item = /^(@[^/]+(?:\/(?:projects|notes)\/.+|\/about)?)\/(items|comments)\/([^/]+)\/(?:text|answer|preview|replies\/.*)$/.exec(c.at)
+  const item = /^(@[^/]+(?:\/(?:projects|notes)\/.+|\/about)?)\/(items|comments)\/([^/]+)\/(?:text|answer|preview|file|file\/in\/words|replies\/.*)$/.exec(c.at)
   if (item) {
     const at = `${item[1]}/${item[2]}/${item[3]}`
     return again(at, () => {
       const preview = graph.at(at + '/preview').one?.value as any, answer = graph.at(at + '/answer').one?.value as any
       const first = value(at + '/text').join('\n\n')
       if (['panel', 'gone'].includes(graph.at(at + '/kind').one?.value as string)) return
-      index(at, item[2] === 'items' ? 'item' : 'comment', value(item[1] + '/title')[0] ?? value(item[1].replace(/\/about$/, '') + '/name')[0] ?? '', [first, preview?.title, preview?.about, answer?.text, ...item[2] === 'comments' ? graph.children(at + '/replies').flatMap(r => value(`${at}/replies/${r}/text`)) : []].filter(Boolean).join('\n\n'))
+      index(at, item[2] === 'items' ? 'item' : 'comment', value(item[1] + '/title')[0] ?? value(item[1].replace(/\/about$/, '') + '/name')[0] ?? '', [first, (graph.at(at + '/file').one?.value as any)?.name, ...value(at + '/file/in/words'), preview?.title, preview?.about, answer?.text, ...item[2] === 'comments' ? graph.children(at + '/replies').flatMap(r => value(`${at}/replies/${r}/text`)) : []].filter(Boolean).join('\n\n'))
     })
   }
   const own = /^(@[^/]+(?:\/projects\/[^/]+)+)\/(title|about|tags)$/.exec(c.at)

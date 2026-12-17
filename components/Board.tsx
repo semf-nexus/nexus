@@ -3,8 +3,8 @@
 // enough into a Space on it makes that one the world, with the camera where it looks exactly the same; and back out again.
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as Pointing } from 'react'
 import { commits } from '../ray/Ray.ts'
-import type { Found, Project } from '../nexus/Nexus.ts'
-import { go, nexus, ray, step, travel, useLoaded, useMe, useRay, useRun, useVersion, uuid } from './client.ts'
+import type { Found, Import, Project } from '../nexus/Nexus.ts'
+import { nearness, go, nexus, ray, step, travel, useLoaded, useMe, useRay, useRun, useVersion, uuid } from './client.ts'
 import { Top } from './App.tsx'
 import { Access, Avatar, Dialog, Edit, Go, Icon, Menu, Tags, Who, ago, picture } from './ui.tsx'
 import { Share } from './Share.tsx'
@@ -16,7 +16,11 @@ import { COLORS, STROKE, around, boundary, bounds, centre, ends, fit, isLine, sm
 import { align, change, copy, drop, make, order, paste, piece, place, put, remove, type Fields } from './board/actions.ts'
 import { save } from './board/picture.tsx'
 
-import { above as outside, arriving, cameras, home, isBio, isPlayer, isProject, isVault, own, parents, PIECES, relations, route, titleOf, unfold, unfolded } from './board/spaces.ts'
+import { above as outside, arriving, cameras, home, isBio, isPlayer, isProject, isVault, laid, own, parents, PIECES, relations, route, see, titleOf, unfold, unfolded, waysOf } from './board/spaces.ts'
+import { Field, NEAR, regionAt, thingAt } from './board/Field.tsx'
+import { finding, WAYS } from './board/ways.ts'
+import { DOING } from './Notes.tsx'
+import { dropped, isMany, links, look as bringUp } from './sync.ts'
 
 /** What does something itself when it is pressed. */
 const CONTROL = 'textarea, input, a, button, select, iframe, label, video, audio, .edit'
@@ -45,23 +49,24 @@ function Inside({ at, open }: { at: string, open?: string }) {
   const over = useRef(new Map<string, Fields>()), mode = useRef<Mode>(undefined), rope = useRef<Box>(undefined), guides = useRef<Box[]>([]), gone = useRef(new Set<string>()), points = useRef(new Map<number, Point>()), held = useRef(false), pressed = useRef<{ x: number, y: number, moved: boolean }>(undefined), mouse = useRef<Point>({ x: 0, y: 0 }), clip = useRef(''), sentAt = useRef(0)
 
   // ---- What there is ----
-  const all = views(nexus.graph, at).map(v => { const o = over.current.get(v.id); return o ? { ...v, ...o } as View : v }), byId = new Map(all.map(v => [v.id, v])), find = (id: string) => byId.get(id)
+  const field = laid(nexus.graph, at), all = views(nexus.graph, at).map(v => { const o = over.current.get(v.id); return o ? { ...v, ...o } as View : v }), byId = new Map(all.map(v => [v.id, v])), find = (id: string) => byId.get(id)
   const c = cam.current, world = (p: Point): Point => ({ x: c.x + p.x / c.z, y: c.y + p.y / c.z }), here = (e: { clientX: number, clientY: number }): Point => { const r = box.current!.getBoundingClientRect(); return world({ x: e.clientX - r.left, y: e.clientY - r.top }) }
-  const seen: Box = { x: c.x - 100 / c.z, y: c.y - 100 / c.z, w: (size.w + 200) / c.z, h: (size.h + 200) / c.z }, some = all.filter(v => picked.has(v.id)), ring = around(some.map(v => bounds(v, find))), edge = boundary(all)
+  const seen: Box = { x: c.x - 100 / c.z, y: c.y - 100 / c.z, w: (size.w + 200) / c.z, h: (size.h + 200) / c.z }, some = all.filter(v => picked.has(v.id)), ring = around(some.map(v => bounds(v, find))), edge = boundary(all, field)
   const latest = useRef<any>(null); latest.current = { all, byId, picked, some, may, tool, editing, size, loaded }
   const set = (z: Camera) => { cam.current = z; cameras.set(at, z); again() }
   /** Where to look from to see this: all of it, or, when it is something to read, as wide as fits and from its top. */
   const look = (b: Box, most = 1.15, least = 0.004): Camera => { const narrow = size.w < 760, px = narrow ? 12 : 50, top = person || vault || !at ? (narrow ? 100 : 104) : 64, W = size.w - 2 * px, H = size.h - top - (narrow ? 74 : 80), z = Math.min(most, Math.max(least, Math.min(W / b.w, H / b.h))); return { z, x: b.w * z > W + 1 ? b.x - px / z : b.x + b.w / 2 - size.w / 2 / z, y: b.h * z > H + 1 ? b.y - top / z : b.y + b.h / 2 - (top + H / 2) / z } }
-  const read = (b: Box) => look(b, 1.15, Math.min(1.15, (size.w - (size.w < 760 ? 24 : 100)) / b.w))
+  const read = (b: Box & { k?: number }) => look(b, 1.15 / (b.k ?? 1), Math.min(1.15 / (b.k ?? 1), (size.w - (size.w < 760 ? 24 : 100)) / b.w))
   const landing = (): Camera => {
-    if (person) { const about = all.find(v => v.id === 'about'), bring = all.find(v => v.id === 'bring'), near = around(all.filter(v => !isLine(v) && !v.id.startsWith('n-'))); return size.w < 760 && about ? read(bring ? around([about, bring])! : about) : near ? look(near, 1.1, 0.4) : whole(edge) }
-    if (vault) { const info = all.find(v => v.id === 'info'); return size.w < 760 && info ? read(info) : look(edge, 1, 0.06) }
+    if (field?.things.length) return look(field.box, 1)
+    if (person) { const about = all.find(v => v.id === 'about'), bring = all.find(v => v.id === 'bring'), own = all.some(v => v.kind === 'space' && v.of?.includes('/projects/')), near = around(all.filter(v => !isLine(v) && (!own || !v.id.startsWith('n-')))); return size.w < 760 && about ? read(bring ? around([about, bring])! : about) : near ? look(near, 1.1, 0.4) : whole(edge) }
+    if (vault) { const info = all.find(v => v.id === 'info'); return info ? read(info) : look(edge) }
     return at ? whole(edge) : look(around(all) ?? edge, 0.13)
   }
   /** Something here, by its name: where to look from, unfolded if it is a note. */
   function spot(id: string): Camera | undefined {
     const v = find(id); if (!v) return
-    if (v.kind === 'note' && v.of) { unfold(v.at); return read({ ...v, w: 700, h: 900 }) }
+    if (v.kind === 'note' && v.of) { unfold(v.at); return read({ ...v, w: 700 * (v.k ?? 1), h: 900 * (v.k ?? 1) }) }
     pick(new Set(may && !['panel', 'space'].includes(v.kind) ? [id] : [])); return v.kind === 'panel' ? read(v) : look(bounds(v, find))
   }
 
@@ -79,6 +84,10 @@ function Inside({ at, open }: { at: string, open?: string }) {
     if (first && !how) { const z = to.z * 0.6; set({ z, x: to.x + size.w / 2 * (1 / to.z - 1 / z), y: to.y + size.h / 2 * (1 / to.z - 1 / z) }) }
     fly(to)
   })
+  // Seen another way: all of it, as it is then.
+  const way = field?.way ?? 'placed', seenAs = useRef(way); useEffect(() => { if (seenAs.current !== way) { seenAs.current = way; if (placed.current) fly(landing()) } }, [way])
+  // Pictures of what is large on the screen are asked for as large as that.
+  useEffect(() => { nearness.z = c.z; nexus.tell('zoom') }, [Math.round(Math.log2(c.z) * 2)])
   useEffect(() => { document.title = at ? `${name} · SEMF` : `${name} · SEMF` }, [name])
   useEffect(() => () => { if (unfolded.at.startsWith(at + '/items/')) unfold('') }, [])
   // Held, so that going out of it shows it at once.
@@ -93,13 +102,13 @@ function Inside({ at, open }: { at: string, open?: string }) {
       if (v) { enter(v, true, path, r.board); return true }
       return r.board === above && leave(true, path)
     }
-    return () => { travel.to = undefined }
+    travel.see = b => fly(look(b, 1.15)); travel.near = e => { const r = e.getBoundingClientRect(), o = box.current!.getBoundingClientRect(), k = cam.current; fly(look({ x: k.x + (r.x - o.x) / k.z, y: k.y + (r.y - o.y) / k.z, w: r.width / k.z, h: r.height / k.z }, 40)) }; return () => { travel.to = undefined; travel.see = undefined; travel.near = undefined }
   })
 
   // ---- Through the boundary ----
   function enter(v: View, smoothly = false, path = '/' + v.of, into: string | undefined = v.of) {
     if (!v.of) return
-    const b = boundary(views(nexus.graph, v.of)), f = fit(b, v.w, v.h), k = cam.current
+    const b = boundary(views(nexus.graph, v.of), laid(nexus.graph, v.of)), f = fit(b, v.w, v.h), k = cam.current
     if (smoothly) {
       const z = 1 / f.s * Math.min(size.w / b.w, size.h / b.h) * 0.94
       return fly({ z, x: v.x + f.x + b.w * f.s / 2 - size.w / 2 / z, y: v.y + f.y + b.h * f.s / 2 - size.h / 2 / z }, () => { arriving.set(v.of!, 'settle'); enter(v, false, path, into) })
@@ -145,12 +154,14 @@ function Inside({ at, open }: { at: string, open?: string }) {
   // ---- Pointing ----
   const choose = (ids: Iterable<string>) => { const out = new Set(ids); for (const id of [...out]) { const g = byId.get(id)?.group; if (g) for (const v of all) if (v.group === g) out.add(v.id) } pick(out) }
   const hit = (p: Point, skip?: string) => [...all].sort((a, b) => b.z - a.z).find(v => v.id !== skip && !isLine(v) && v.kind !== 'draw' && v.kind !== 'frame' && within(v, p))
+  /** Something too far away to be more than a dot. */
+  const small = (p: Point, el: Element) => field && !el.closest('.ui, .veil, .item') ? thingAt(field, p, cam.current.z) : undefined
   function down(e: Pointing) {
     const el = e.target as HTMLElement, control = !!el.closest(CONTROL), finger = e.pointerType === 'touch'
     if (el.closest('.ui, .veil') || control && (!finger || el.closest('textarea, input, select'))) return
     points.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); pressed.current = { x: e.clientX, y: e.clientY, moved: false }; setMenu(undefined); flying.current++
     if (points.current.size > 1) { mode.current = undefined; over.current.clear(); rope.current = undefined; return again() }
-    const p = here(e), id = el.closest('[data-id]')?.getAttribute('data-id') ?? undefined
+    const p = here(e), id = el.closest('[data-id]')?.getAttribute('data-id') ?? small(p, el)
     if (editing) edit(undefined); if (active && id !== active) activate(undefined); if (typeof comment !== 'string') setComment(undefined)
     if (!control) (document.activeElement as HTMLElement | null)?.blur?.()
     if (e.button === 2) { if (id && !picked.has(id)) choose([id]); else if (!id) { const l = all.find(v => v.locked && within(v, p)); pick(new Set(l ? [l.id] : [])) } return }
@@ -176,7 +187,7 @@ function Inside({ at, open }: { at: string, open?: string }) {
   function move(e: Pointing) {
     const was = points.current.get(e.pointerId), now = { x: e.clientX, y: e.clientY }, r = box.current!.getBoundingClientRect(); mouse.current = { x: now.x - r.left, y: now.y - r.top }
     if (Date.now() - sentAt.current > 70 && loaded) { sentAt.current = Date.now(); const p = here(e); nexus.present(at, p.x, p.y, [...picked]) }
-    if (!was) { if ((at === '' || vault) && e.pointerType === 'mouse') { const id = (e.target as HTMLElement).closest('[data-id]')?.getAttribute('data-id') ?? undefined; if (id !== over_) setOver(id) } return }
+    if (!was) { if ((at === '' || field) && e.pointerType === 'mouse') { const id = (e.target as HTMLElement).closest('[data-id]')?.getAttribute('data-id') ?? small(here(e), e.target as HTMLElement); if (id !== over_) setOver(id) } return }
     if (e.pointerType === 'mouse' && !e.buttons) return up(e)
     // Held on to only once it moves: until then a press is for what is under it.
     const start = pressed.current; if (start && !start.moved && Math.hypot(now.x - start.x, now.y - start.y) < 4) return
@@ -221,11 +232,19 @@ function Inside({ at, open }: { at: string, open?: string }) {
     // Pressed without moving: gone to.
     if (still && m?.kind === 'pan' && !m.control && tool !== 'hand') { const v = m.id ? byId.get(m.id) : undefined; if (!v) { pick(new Set()); fold() } else if (!visit(v, !may || picked.has(v.id))) pick(new Set(v.kind === 'panel' ? [] : [v.id])) }
     if (still && m?.kind === 'move' && !e.shiftKey && m.boxes.size < 2) { const v = byId.get(m.id); if (v && visit(v, m.again)) return again() }
-    if (m?.kind === 'move' || m?.kind === 'size' || m?.kind === 'end') { const done = [...over.current]; over.current.clear(); if (done.length) change(at, done); else if (m.kind === 'move' && !m.moved && m.boxes.size > 1 && !e.shiftKey) { const id = (document.elementsFromPoint(e.clientX, e.clientY).find(x => x.closest?.('[data-id]'))?.closest('[data-id]'))?.getAttribute('data-id'); if (id) choose([id]) } }
+    if (m?.kind === 'move' || m?.kind === 'size' || m?.kind === 'end') { const done = [...over.current]; over.current.clear(); if (done.length) settle(done, p); else if (m.kind === 'move' && !m.moved && m.boxes.size > 1 && !e.shiftKey) { const id = (document.elementsFromPoint(e.clientX, e.clientY).find(x => x.closest?.('[data-id]'))?.closest('[data-id]'))?.getAttribute('data-id'); if (id) choose([id]) } }
     if (m?.kind === 'erase') { if (gone.current.size) remove(at, gone.current); gone.current.clear() }
     if (m?.kind === 'draw') { const q = thin(m.points, 0.7 / c.z), xs = q.filter((_, i) => !(i % 2)), ys = q.filter((_, i) => i % 2), x = Math.min(...xs), y = Math.min(...ys), round = (n: number) => Math.round(n * 100) / 100; make(at, { kind: 'draw', x, y, w: Math.max(1, Math.max(...xs) - x), h: Math.max(1, Math.max(...ys) - y), points: q.map((n, i) => round(n - (i % 2 ? y : x))), ...style }) }
     if (m?.kind === 'make') create(m.tool, m.from, p, r && Math.max(r.w, r.h) * c.z > 12 ? r : undefined)
     again()
+  }
+  /** Where things lie by how one sees them, moving one says what it belongs to. */
+  function settle(done: [string, Fields][], p: Point) {
+    const free = done.filter(([id]) => !field?.spots.has(id)), held = done.filter(([id]) => field?.spots.has(id)); if (free.length) change(at, free); if (!held.length) return
+    const to = vault && field!.way === 'map' ? regionAt(field!, p, r => r.leaf && r.id !== '~') : undefined
+    if (!to) return nexus.say(vault && field!.way === 'map' ? 'Let it go over a topic to put it there' : `This is how it looks as a ${WAYS[field!.way][1].toLowerCase()}${vault ? '' : '. See it as placed to move things'}`)
+    const g = nexus.graph, here = `${at}/topics/${to.id}`, some = held.filter(([id]) => (g.at(`${at}/pages/${id}/in`).one?.value as any)?.['@'] !== here); if (!some.length) return
+    nexus.commit(...some.flatMap(([id]) => [g.set(`${at}/pages/${id}/in`, { '@': here }), g.set(`${at}/pages/${id}/n`, 1e3)])); nexus.say(`Now in ${to.title}`)
   }
   function create(t: Tool, from: Point, p: Point, r?: Box) {
     setTool('select')
@@ -238,7 +257,8 @@ function Inside({ at, open }: { at: string, open?: string }) {
   function twice(e: React.MouseEvent) {
     // Holding on to the pointer makes the board the target of every click: what is under it says what was meant.
     const under = document.elementFromPoint(e.clientX, e.clientY); if (!under || under.closest('.ui, .veil') || under.closest(CONTROL) || e.button) return
-    const p = here(e), id = under.closest('[data-id]')?.getAttribute('data-id'), v = id ? byId.get(id) : undefined
+    const p = here(e), id = under.closest('[data-id]')?.getAttribute('data-id') ?? small(p, under), v = id ? byId.get(id) : undefined, r = !v && field && regionAt(field, p, r => r.w * c.z < size.w * 0.8)
+    if (r) return fly(look(r, 1.15))
     if (!v) { if (may && tool === 'select') create('text', p, p); return }
     if (v.kind === 'space' || v.kind === 'panel' || (v.kind === 'note' && v.of)) { if (v.kind === 'panel') fly(read(v)); else visit(v, true); return }
     if (['embed', 'chat', 'image', 'reading'].includes(v.kind) || !may) return activate(v.id)
@@ -248,9 +268,10 @@ function Inside({ at, open }: { at: string, open?: string }) {
   const fold = () => { if (unfolded.at) unfold('') }
   /** Goes into or up to it, when that is what pressing it means. */
   function visit(v: View, meant: boolean): boolean {
+    if (field?.spots.has(v.id) && v.w * cam.current.z < NEAR) { pick(new Set([v.id])); fly(look(v, Math.min(1.15 / (v.k ?? 1), 420 / v.w))); return true }
     if (v.kind === 'space' && v.of && meant) { enter(v, true); return true }
     if (v.kind === 'panel' && v.text !== 'page' && v.w * cam.current.z < (at ? 200 : 260)) { fly(read(v)); return true }
-    if (v.kind === 'note' && v.of && meant) { pick(new Set()); unfold(v.at); fly(read({ ...v, w: 700, h: 900 })); return true }
+    if (v.kind === 'note' && v.of && meant) { pick(new Set()); unfold(v.at); fly(read({ ...v, w: 700 * (v.k ?? 1), h: 900 * (v.k ?? 1) })); return true }
     return false
   }
   const answered = (id: string) => { if (byId.get(id)?.kind === 'question' && may) void nexus.settled().then(() => nexus.run(`${at}/items/${id}`, 'answer')).catch(e => nexus.say(e.message)) }
@@ -297,7 +318,7 @@ function Inside({ at, open }: { at: string, open?: string }) {
   }, [])
 
   // ---- Drawn ----
-  const middle = () => world({ x: size.w / 2, y: size.h / 2 }), m = mode.current, crumbs = trail(at), panelled = some.some(v => v.kind === 'panel'), over__ = over_ ?? (vault && picked.size === 1 ? [...picked][0] : undefined), lines = over__ && m?.kind !== 'pan' ? relations(nexus.graph, at, over__) : [], lit = lines.length ? new Set([over__!, ...lines.flatMap(l => [l.from, l.to])]) : undefined, pointed = at === '' && over_ ? home.map?.nodes[home.index.get(over_) ?? -1] : undefined, zoomed = c.z * 10, people = [...nexus.people.values()].filter(p => p.at === at && Date.now() - p.seen < 60_000)
+  const middle = () => world({ x: size.w / 2, y: size.h / 2 }), m = mode.current, crumbs = trail(at), panelled = some.some(v => v.kind === 'panel'), over__ = over_ ?? (field && picked.size === 1 ? [...picked][0] : undefined), lines = over__ && !field && m?.kind !== 'pan' ? relations(nexus.graph, at, over__) : [], lit = lines.length ? new Set([over__!, ...lines.flatMap(l => [l.from, l.to])]) : undefined, pointed = at === '' && over_ ? home.map?.nodes[home.index.get(over_) ?? -1] : undefined, zoomed = c.z * 10, people = [...nexus.people.values()].filter(p => p.at === at && Date.now() - p.seen < 60_000)
   const gap = 24 * 2 ** Math.round(Math.log2(1 / c.z)) * c.z, lined = some.length === 1 && isLine(some[0]) ? some[0] : undefined, styled = some.length ? some.filter(v => STYLED.some(() => ['text', 'sticky', 'rectangle', 'ellipse', 'diamond', 'draw', 'line', 'arrow', 'frame'].includes(v.kind))) : []
   const restyle = (k: string, x: string) => { setStyle(s => ({ ...s, [k]: x })); if (styled.length) change(at, styled.map(v => [v.id, { [k]: x }])) }
   return <><Top crumbs={crumbs.map((x, i) => <span key={x.at} style={{ display: 'contents' }}>{i > 0 && <span className="sep">/</span>}{i === crumbs.length - 1 ? <button className="here" style={{ all: 'unset', cursor: 'pointer', color: '#fff', fontWeight: 'bold', overflow: 'hidden', textOverflow: 'ellipsis' }} title="About this" onClick={() => project && !bio ? setPane(pane === 'about' ? undefined : 'about') : fly(landing())}>{x.name}</button> : <Go to={'/' + x.at}>{x.name}</Go>}</span>)}>
@@ -305,15 +326,17 @@ function Inside({ at, open }: { at: string, open?: string }) {
       {may && !person && <><Access at={at} open={nexus.may(at + '/.who') ? () => setShare(true) : undefined} word={false} />{nexus.may(at + '/.who') && <button className="btn hide" onClick={() => setShare(true)}><Icon name="share" /> Share</button>}</>}
       {<Menu title="More" label={<Icon name="more" />}>{project && !bio && <button onClick={() => setPane('about')}>About and tags</button>}{may && project && <button onClick={() => setPane('history')}><Icon name="history" /> History</button>}{may && project && nexus.may(at + '/.who') && <button onClick={() => setShare(true)}><Icon name="share" /> Who may</button>}{project && (may || !bio) && <hr />}<button onClick={() => save(at, some.length ? some : all, 'png')}>Save {some.length ? 'what is selected' : 'all of it'} as PNG</button><button onClick={() => save(at, some.length ? some : all, 'svg')}>Save as SVG</button>{project && me === at.split('/')[0] && !bio && <><hr /><button className="bad-text" onClick={() => { if (confirm(`Remove “${it.title.one}” and everything in it?`)) { const p = ray(at); leave(true); p.drop() } }}>Remove project</button></>}</Menu>}</Top>
     <Places all={all} at={at} me={me} z={c} size={size} to={v => fly(Array.isArray(v) ? look(around(v)!, 1.1) : v ? read(v) : look(around(all) ?? edge, at ? 1 : 0.13))} />
-    {it.draft.one === true && <div className="banner"><span>Suggested from your notes. Only you see it.</span><button className="btn main" onClick={() => keep(at)}>Keep</button><button className="btn bad" onClick={() => { const p = ray(at); leave(true); p.drop() }}>Discard</button></div>}
-    <div ref={box} className={`board${held.current || tool === 'hand' ? ' grab' : ''}${m?.kind === 'pan' ? ' held' : ''}${!['select', 'hand'].includes(tool) ? ' cross' : ''}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={twice} onDragStart={e => e.preventDefault()} onContextMenu={e => { if ((e.target as HTMLElement).closest('textarea, input, .ui, .veil')) return; e.preventDefault(); setMenu({ x: Math.min(e.clientX, innerWidth - 230), y: Math.min(e.clientY, innerHeight - 380) }) }} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (!may) return; const p = here(e), files = [...e.dataTransfer.files], url = e.dataTransfer.getData('text/uri-list').split('\n')[0]; if (files.length) void drop(at, files, p); else if (url) void place(at, url, p).catch(x => nexus.say(x.message)) }}>
+    {vault && <Progress at={at} />}{it.draft.one === true && <div className="banner"><span>Suggested from your notes. Only you see it.</span><button className="btn main" onClick={() => keep(at)}>Keep</button><button className="btn bad" onClick={() => { const p = ray(at); leave(true); p.drop() }}>Discard</button></div>}
+    <div ref={box} className={`board${held.current || tool === 'hand' ? ' grab' : ''}${m?.kind === 'pan' ? ' held' : ''}${!['select', 'hand'].includes(tool) ? ' cross' : ''}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={twice} onDragStart={e => e.preventDefault()} onContextMenu={e => { if ((e.target as HTMLElement).closest('textarea, input, .ui, .veil')) return; e.preventDefault(); setMenu({ x: Math.min(e.clientX, innerWidth - 230), y: Math.min(e.clientY, innerHeight - 380) }) }} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (!may) return; if (isMany(e.dataTransfer)) return void dropped(e.dataTransfer).then(x => travel.show?.('import', x)); const p = here(e), files = [...e.dataTransfer.files], url = e.dataTransfer.getData('text/uri-list').split('\n')[0]; if (files.length) void drop(at, files, p); else if (url) void place(at, url, p).catch(x => nexus.say(x.message)) }}>
       <div className="grid" style={{ backgroundImage: 'radial-gradient(rgba(255,255,255,.13) 1px, transparent 1px)', backgroundSize: `${gap}px ${gap}px`, backgroundPosition: `${-c.x * c.z % gap}px ${-c.y * c.z % gap}px` }} />
+      {field && <Field laid={field} c={c} size={size} hover={m ? undefined : over__ && field.spots.has(over__) ? over__ : undefined} lit={finding.at === at && finding.ids ? finding.ids : undefined} />}
       {lit && <style>{`.dimmed > .item { opacity: .16 } ${[...lit].map(x => `.dimmed > [data-id="${CSS.escape(x)}"]`).join(', ')} { opacity: 1 }`}</style>}
       <div className="world" style={{ transform: `scale(${c.z}) translate(${-c.x}px, ${-c.y}px)`, ['--node' as any]: Math.min(1.5, Math.max(0.62, Math.sqrt(zoomed))) / c.z }}>
         {at !== '' && <div className="edge" style={{ left: edge.x, top: edge.y, width: edge.w, height: edge.h, borderWidth: 1.5 / c.z }} />}
         {lines.length > 0 && <svg className="lines">{lines.map((l, i) => { const a = find(l.from), b = find(l.to); if (!a || !b) return null; const p = centre(a), q = centre(b); return <line key={i} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke={l.color} strokeDasharray={l.dash} /> })}</svg>}
         <div className={'items' + (lit ? ' dimmed' : '') + (tool === 'select' || tool === 'erase' ? '' : ' still')}>{all.map(v => {
           if (gone.current.has(v.id)) return null
+          if (field?.spots.has(v.id) && v.w * c.z < NEAR && unfolded.at !== v.at && v.id !== editing) return null
           if (isLine(v)) { const [a, b] = ends(v, find); return touch(seen, bounds(v, find)) ? <Drawn key={v.id} v={v} a={a} b={b} /> : null }
           return touch(seen, v) || v.id === editing ? <Thing key={v.id} v={v} board={at} px={v.w * c.z} editing={editing === v.id} active={active === v.id} done={() => { edit(x => x === v.id ? undefined : x); answered(v.id) }} /> : null })}</div>
         {m?.kind === 'draw' && <svg style={{ position: 'absolute', overflow: 'visible', width: 1, height: 1 }}><path d={smooth(m.points)} fill="none" stroke={COLORS[style.color]} strokeWidth={STROKE[style.size]} strokeLinecap="round" strokeLinejoin="round" /></svg>}
@@ -356,14 +379,22 @@ function Style({ now, set }: { now: (k: string) => string, set: (k: string, x: s
   const line = (d?: string) => <svg viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.500" strokeLinecap="round"><path d="M2 12h20" strokeDasharray={d} /></svg>, sq = (f: string, o = 1) => <svg viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" fill={f} fillOpacity={o}><rect x="4" y="4" width="16" height="16" rx="2" /></svg>
   return <div className="style"><div className="swatches">{Object.entries(COLORS).map(([k, c]) => <button key={k} className={'swatch' + (now('color') === k ? ' on' : '')} style={{ background: c }} title={k} aria-label={k} onClick={() => set('color', k)} />)}</div><Seg k="size" all={[['s', 'S'], ['m', 'M'], ['l', 'L'], ['xl', 'XL']]} /><Seg k="fill" all={[['none', sq('none')], ['semi', sq('currentColor', .3)], ['solid', sq('currentColor')]]} /><Seg k="dash" all={[['solid', line()], ['dashed', line('6 5')], ['dotted', line('0 5')]]} /></div>
 }
+/** What is being done to an import, wherever one looks in it. */
+function Progress({ at }: { at: string }) {
+  const it = useRay<Import>(at, 1), status = it.status.one ?? '', missing = it.missing.one, l = links.get(at), may = nexus.may(at); useVersion('~links')
+  if (DOING[status] && status !== 'failed') return <div className="banner" role="status"><span className="working" /><span style={{ paddingRight: 6 }}>{it.doing.one || DOING[status]}</span></div>
+  if (may && missing) return <div className="banner"><span>{missing} notes are no longer where they came from</span><button className="btn bad" onClick={() => { if (l) void bringUp(at, true, true); else nexus.run(at, 'indexed', { sure: true }).catch(e => nexus.say(e.message)) }}>Remove them here</button><button className="btn" onClick={() => it.missing.remove()}>Keep</button></div>
+  return null
+}
 /** What there is to go to in this Space. */
 function Places({ all, at, me, z, size, to }: { all: View[], at: string, me?: string, z: Camera, size: { w: number, h: number }, to: (v?: View | View[]) => void }) {
   const v = (id: string) => all.find(v => v.id === id), here = { x: z.x + size.w / 2 / z.z, y: z.y + size.h / 2 / z.z }, projects = all.filter(v => v.id.startsWith('p-') || (v.kind === 'space' && v.of?.startsWith(at + '/projects/')))
   const list: [string, string, View | View[] | undefined, (() => void)?][] = at === '' ? [['space', 'Everyone', []], ...me ? [['group', 'You', v(me), () => go('/' + me)] as any] : [], ['reading', 'Reading', v('everyone')], ['chat', 'Discord', v('discord')]]
     : isPlayer(at) ? [['group', 'About', v('about')], ['space', 'Projects', projects.length ? projects : undefined], ['reading', 'Reading', v('reading')]]
-    : isVault(at) ? [['space', 'All notes', []], ['import', 'About this import', v('info')]] : []
-  if (!list.length) return null
-  return <nav className="places ui" aria-label="Places here">{list.map(([icon, label, what, f]) => what && <button key={label} className={!Array.isArray(what) && within(what, here) && what.w * z.z > size.w * 0.3 ? 'on' : ''} onClick={() => f ? f() : to(Array.isArray(what) && !what.length ? undefined : what)}><Icon name={icon} />{label}</button>)}</nav>
+    : isVault(at) ? [['import', 'About this import', v('info')]] : [], ways = waysOf(nexus.graph, at)
+  if (!list.length && !ways) return null
+  return <nav className="places ui" aria-label="Places here">{list.map(([icon, label, what, f]) => what && <button key={label} className={!Array.isArray(what) && within(what, here) && what.w * z.z > size.w * 0.3 ? 'on' : ''} onClick={() => f ? f() : to(Array.isArray(what) && !what.length ? undefined : what)}><Icon name={icon} />{label}</button>)}
+    {ways && <div className="ways" role="group" aria-label="How to see it">{ways.all.map(w => <button key={w} className={ways.now === w ? 'on' : ''} aria-pressed={ways.now === w} title={WAYS[w][2] + (nexus.graph.at(at + '/way').one?.value === w ? `. Suggested: ${nexus.graph.at(at + '/why').one?.value ?? ''}` : '')} onClick={() => ways.now === w ? to() : see(at, w)}><Icon name={WAYS[w][0]} />{WAYS[w][1]}</button>)}</div>}</nav>
 }
 /** What someone is made of here, to put on any board of one's own. */
 function Pieces({ all, close, put, show }: { all: View[], close: () => void, put: (x: string) => void, show: (v: View) => void }) {

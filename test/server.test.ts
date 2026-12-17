@@ -120,18 +120,76 @@ test('secrets and files', async () => {
   assert.equal((await get(bob.cookie)).status, 404)
   const file = await get(ada.cookie); assert.equal(file.headers.get('content-type'), 'application/octet-stream'); assert.match(file.headers.get('content-disposition')!, /^attachment/)
 })
-test('importing notes makes private boards and tags', async () => {
-  const ada = await Page.open('ada'), at = '@ada/notes/v1'
-  ada.send({ watch: '@ada/notes', depth: 4 }); ada.send({ watch: '@ada/projects', depth: 2 })
-  const topics = { topology: 'homology sheaf manifold continuous topology space covering', cooking: 'bread flour yeast oven recipe dough baking', birds: 'crow raven feather migration nest song birds' }
-  const c: Commit[] = [...commits(ada.graph, at, { kind: 'obsidian', title: 'Vault', status: 'uploading' })]
-  let n = 0; for (const [topic, words] of Object.entries(topics)) for (let i = 0; i < 8; i++) c.push(...commits(ada.graph, `${at}/pages/n${n++}`, { title: `${topic} ${i}`, path: `${topic}/${topic} ${i}.md` }), ...commits(ada.graph, `${at}/pages/n${n - 1}/content`, { text: `${words} ${words.split(' ').slice(i % 5).join(' ')}. See [[${topic} ${(i + 1) % 8}]].` }))
-  ada.commit(...c); await ada.run(at, 'indexed')
-  await ada.until(() => ada.one(at + '/status') === 'done', 'import done')
-  const drafts = ada.graph.children('@ada/projects').filter(x => ada.one(`@ada/projects/${x}/draft`) === true)
-  assert(drafts.length >= 2 && drafts.length <= 4, `${drafts.length} boards`)
-  assert(ada.graph.at(`${at}/pages/n0/tags`).some(e => e.who === '@nexus')); assert(ada.graph.has(`${at}/pages/n0/links`))
-  const bob = await Page.open('bob'); assert(!(await bob.run('@public', 'map')).nodes.some((x: any) => drafts.some(d => x.at.endsWith(d))))
+const topics = { topology: 'homology sheaf manifold continuous topology space covering', cooking: 'bread flour yeast oven recipe dough baking', birds: 'crow raven feather migration nest song birds' }
+const vault = () => Object.entries(topics).flatMap(([topic, words]) => Array.from({ length: 8 }, (_, i) => ({ path: `${topic}/${topic} ${i}.md`, stamp: '1:1', text: `${words} ${words.split(' ').slice(i % 5).join(' ')}. See [[${topic} ${(i + 1) % 8}]].` })))
+/** As a page brings a folder: which files there are, then those that are wanted. */
+async function brings(ada: Page, all: { path: string, stamp: string, text: string }[], at?: string) {
+  const got = await ada.run('@public', 'sync', { at, kind: 'obsidian', title: 'Vault', whole: true, files: all.map(x => [x.path, x.stamp]) })
+  if (got.want.length) await ada.run(got.at, 'take', { pages: all.filter(x => got.want.includes(x.path)) })
+  if (got.want.length || got.gone) { ada.graph.apply(ada.graph.set(got.at + '/status', 'waiting')); await ada.run(got.at, 'indexed', { topics: !at }); await ada.until(() => ada.one(got.at + '/status') === 'done', 'import done') }
+  return got
+}
+let held = ''
+test('importing notes sorts them into private topics', async () => {
+  const ada = await Page.open('ada'); ada.send({ watch: '@ada/notes', depth: 5 })
+  const { at } = await brings(ada, vault()); held = at
+  const names = ada.graph.children(at + '/topics'), pages = ada.graph.children(at + '/pages'), of = (p: string) => (ada.one(`${at}/pages/${p}/in`) as any)?.['@'].split('/').pop()
+  assert.equal(pages.length, 24); assert(names.length >= 3 && names.length <= 5, `${names.length} topics`); assert(pages.every(p => names.includes(of(p))), 'every note has a topic')
+  // Notes of one kind lie together.
+  for (const t of Object.keys(topics)) assert.equal(new Set(pages.filter(p => String(ada.one(`${at}/pages/${p}/path`)).startsWith(t)).map(of)).size <= 2, true, t)
+  assert(pages.some(p => ada.graph.at(`${at}/pages/${p}/tags`).some(e => e.who === '@nexus'))); assert(pages.every(p => ada.graph.has(`${at}/pages/${p}/links`)))
+  // One is what the others are details of, and none of them goes around in a circle.
+  const ups = new Map(pages.map(p => [p, (ada.one(`${at}/pages/${p}/up`) as any)?.['@'].split('/').pop() as string | undefined])); assert(ups.size - [...ups.values()].filter(Boolean).length <= names.length, 'every topic has one everything is around')
+  for (const p of pages) { let n = 0, x: string | undefined = p; while ((x = ups.get(x!))) assert(n++ < 5 && of(x) === of(p)) }
+  // These directories are by subject: that is how they are shown.
+  assert.equal(ada.one(at + '/way'), 'folders'); assert(String(ada.one(at + '/why')).length > 10)
+  const bob = await Page.open('bob'); bob.send({ watch: '@ada/notes', depth: 5 }); await bob.run('@public', 'people', {}); assert.equal(bob.graph.children(at + '/topics').length, 0); assert.equal(bob.graph.children(at + '/pages').length, 0)
+  await assert.rejects(bob.run(at, 'take', { pages: [] })); await assert.rejects(bob.run(at, 'indexed', {}))
+})
+test('bringing the same notes again changes what changed, and doubles nothing', async () => {
+  const ada = await Page.open('ada'); ada.send({ watch: '@ada/notes', depth: 5 }); await ada.until(() => ada.graph.children(held + '/pages').length === 24)
+  const page = (path: string) => { const id = ada.graph.children(held + '/pages').find(p => ada.one(`${held}/pages/${p}/path`) === path); return id && `${held}/pages/${id}` }, texts = (path: string) => ada.graph.at(page(path) + '/content/text').map(e => e.value).values
+  const same = await brings(ada, vault()); assert.equal(same.at, held); assert.equal(same.want.length, 0); assert.equal(ada.graph.children('@ada/notes').length, 1)
+  const changed = vault(), before = page('birds/birds 1.md'), moved = page('cooking/cooking 2.md')
+  ada.commit(ada.graph.set(page('birds/birds 3.md') + '/content/text', 'My own words')); await ada.run('@public', 'people', {})
+  for (const x of changed) if (/birds [13]/.test(x.path)) { x.text = 'Changed there. ' + x.text; x.stamp = '2:2' }
+  changed.find(x => x.path === 'cooking/cooking 2.md')!.path = 'kitchen/cooking 2.md'; changed.splice(changed.findIndex(x => x.path === 'topology/topology 5.md'), 1)
+  changed.push({ path: 'birds/owls.md', stamp: '1:1', text: 'An owl is a night bird with silent feather; birds nest, migration song raven crow.' })
+  await brings(ada, changed, held)
+  assert.equal(page('birds/birds 1.md'), before); assert.match(String(texts('birds/birds 1.md')), /^Changed there/)
+  assert.equal(page('kitchen/cooking 2.md'), moved, 'what was moved is the same note'); assert.equal(page('cooking/cooking 2.md'), undefined); assert.equal(page('topology/topology 5.md'), undefined)
+  const both = texts('birds/birds 3.md'); assert.equal(both.length, 2, 'what was written here stays, next to what changed there'); assert(both.includes('My own words'))
+  assert.deepEqual(ada.one(page('birds/owls.md') + '/in'), ada.one(page('birds/birds 4.md') + '/in'), 'a new note goes where it belongs'); assert.equal(ada.graph.children(held + '/pages').length, 24)
+  // Nearly everything gone at once is asked about first.
+  const few = await ada.run('@public', 'sync', { at: held, kind: 'obsidian', title: 'Vault', whole: true, files: [['birds/owls.md', '1:1']] }); assert(few.gone > 10); await ada.run(held, 'indexed', {}); await ada.until(() => ada.one(held + '/missing') > 10); assert.equal(ada.graph.children(held + '/pages').length, 24)
+})
+/** A small PDF, written by hand: one page that says this. */
+const pdf = (says: string) => { const x = `BT /F1 18 Tf 72 700 Td (${says}) Tj ET`; return `%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n4 0 obj\n<< /Length ${x.length} >>\nstream\n${x}\nendstream\nendobj\n5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF` }
+const send = (who: Page, at: string, body: string, name: string) => fetch(`${URL_}/file/${at}`, { method: 'POST', headers: { cookie: who.cookie, origin: URL_, 'x-name': encodeURIComponent(name) }, body })
+test('files of any kind come along, are read, and can be had as they are', async () => {
+  const ada = await Page.open('ada'), bob = await Page.open('bob'); ada.send({ watch: '@ada/notes', depth: 7 })
+  const all = [{ path: 'Papers/octopus.pdf', stamp: '1:9' }, { path: 'loose.png', stamp: '1:3' }, { path: 'shown.png', stamp: '1:4' }, { path: 'On arms.md', stamp: '1:1', text: 'See [[octopus.pdf]] and ![[shown.png]]' }]
+  const got = await ada.run('@public', 'sync', { kind: 'obsidian', title: 'Sea', whole: true, files: all.map(x => [x.path, x.stamp]) }), at = got.at; assert.deepEqual(got.want, ['On arms.md'])
+  await ada.run(at, 'take', { pages: all.filter(x => x.text) })
+  const others = all.filter(x => !x.text), want = await ada.run(at, 'pictures', { files: others.map(x => [x.path, x.stamp]) }); assert.equal(want.length, 3)
+  for (const [path, id] of want) assert.equal((await send(ada, `${at}/pages/${id}/content/file`, path.endsWith('pdf') ? pdf('Eight arms of the cephalopod') : path, path.split('/').pop())).status, 200)
+  await ada.run(at, 'take', { pages: others.map(x => ({ path: x.path, stamp: x.stamp })) }); await ada.run(at, 'indexed', { topics: false }); await ada.until(() => ada.one(at + '/status') === 'done')
+  const id = (path: string) => want.find((w: string[]) => w[0] === path)[1] as string, file = `${at}/pages/${id('Papers/octopus.pdf')}/content/file`
+  await ada.until(() => ada.one(file + '/about')); assert.equal(ada.one(file + '/about').pages, 1); assert.equal(ada.one(file).type, 'application/pdf')
+  let found: any[] = []; for (let i = 0; i < 40 && !found.length; i++) { found = await ada.run('@public', 'search', { text: 'cephalopod' }); await new Promise(f => setTimeout(f, 100)) }
+  assert.equal(found[0]?.at, file.replace('/content/file', ''), 'what is written in it is found'); assert.equal((await bob.run('@public', 'search', { text: 'cephalopod' })).length, 0)
+  // An image in a note is part of it, one in none is there by itself. A note leads to the paper it names.
+  assert.equal(ada.one(`${at}/pages/${id('loose.png')}/loose`), true); assert.equal(ada.one(`${at}/pages/${id('shown.png')}/loose`), undefined); assert.equal(ada.one(at + '/count'), 3)
+  const note = ada.graph.children(at + '/pages').find(p => ada.one(`${at}/pages/${p}/path`) === 'On arms.md'); assert(ada.graph.at(`${at}/pages/${note}/links`).some(e => (e.value as any)['@'] === file.replace('/content/file', '')))
+  // The same again brings nothing.
+  await ada.run('@public', 'sync', { at, kind: 'obsidian', title: 'Sea', whole: true, files: all.map(x => [x.path, x.stamp]) }); assert.equal((await ada.run(at, 'pictures', { files: others.map(x => [x.path, x.stamp]) })).length, 0)
+  const take = (who: Page, path: string, headers = {}) => fetch(URL_ + path, { headers: { cookie: who.cookie, ...headers } })
+  const whole = await take(ada, `/file/${file}?download`); assert.match(whole.headers.get('content-disposition')!, /^attachment.*octopus\.pdf/); assert.equal(await whole.text(), pdf('Eight arms of the cephalopod'))
+  const part = await take(ada, '/file/' + file, { range: 'bytes=0-3' }); assert.equal(part.status, 206); assert.equal(await part.text(), '%PDF'); assert.equal((await take(ada, '/file/' + file, { range: 'bytes=999999-' })).status, 416)
+  assert.equal((await take(bob, '/file/' + file)).status, 404); assert.equal((await take(bob, `/file/${file}?page=1&w=200`)).status, 404); assert.equal((await take(bob, '/zip/' + at)).status, 404)
+  // All of it, as the files it was.
+  const { unzip } = await import('../nexus/archive.ts'), files = unzip(new Uint8Array(await (await take(ada, '/zip/' + at)).arrayBuffer())); assert.deepEqual(files.map(f => f.path).sort(), all.map(f => f.path).sort())
+  assert.equal(new TextDecoder().decode(await files.find(f => f.path.endsWith('.pdf'))!.bytes()), pdf('Eight arms of the cephalopod'))
 })
 test('history and going back', async () => {
   const ada = await Page.open('ada'); ada.send({ watch: P, depth: 9 }); await ada.until(() => ada.one(P + '/title'))

@@ -22,15 +22,20 @@ export class Connection {
     this.socket = socket; this.session = session
     connections.add(this)
     socket.onmessage = text => { try { this.receive(JSON.parse(text)) } catch (e) { log('connection:', (e as Error).message); socket.close(1003) } }
-    socket.onclose = () => { connections.delete(this); if (this.presence) this.tell(this.presence.at, { presence: { id: this.id, gone: true } }) }
+    socket.onclose = () => { connections.delete(this); clearTimeout(this.soon); if (this.presence) this.tell(this.presence.at, { presence: { id: this.id, gone: true } }) }
     this.hello()
   }
   get caller() { return this.session.caller }
-  send(message: object) { this.socket.send(JSON.stringify(message)) }
+  send(message: object) { this.flush(); this.socket.send(JSON.stringify(message)) }
+  /** What changes at about the same time is sent together, and before anything that is sent after it. */
+  private held: Commit[] = []
+  private soon?: NodeJS.Timeout
+  private flush() { clearTimeout(this.soon); this.soon = undefined; if (!this.held.length) return; const commits = this.held; this.held = []; this.socket.send(JSON.stringify({ commits })) }
+  private change(commit: Commit) { this.held.push(commit); if (this.held.length >= 3000) this.flush(); else this.soon ??= setTimeout(() => this.flush(), this.held.length > 40 ? 150 : 12) }
   hello() { this.send({ me: this.session.player ?? null, names: [...this.caller.names], session: sessionRuns.whoami(this.session) }) }
 
   private receive(m: any) {
-    if (valid(m.watch)) { if (this.watches.size < 500) { this.watches.set(m.watch, Math.min(Number(m.depth) || 0, 48)); this.snapshot(m.watch) } }
+    if (valid(m.watch)) { if (this.watches.size < 6000) { this.watches.set(m.watch, Math.min(Number(m.depth) || 0, 48)); this.snapshot(m.watch) } }
     else if (typeof m.unwatch === 'string') this.watches.delete(m.unwatch)
     else if (Array.isArray(m.commits)) this.commit(m.commits)
     else if (typeof m.run === 'string') void this.run(m)
@@ -64,7 +69,7 @@ export class Connection {
   }
   follow(commit: Commit & { unsaid?: boolean }) {
     const near = [...this.watches].some(([at, max]) => (under(commit.at, at) && depth(commit.at, at) <= max) || (commit.drop && under(at, commit.at)))
-    if (near && allows(store.graph, this.caller, commit.at)) this.send({ commits: [commit] })
+    if (near && allows(store.graph, this.caller, commit.at)) this.change(commit)
     if (commit.unsaid || commit.at.split('/').includes(WHO)) this.again(commit.at.split('/' + WHO)[0].replace(/\/(=|&=|\(\))$/, ''))
   }
   private async run({ run, at, args, id }: any) {

@@ -2,6 +2,7 @@
 // What can be done to items. All of it is commits: saved, sent to everyone here, and undone as one step.
 import { commits, ref } from '../../ray/Ray.ts'
 import type { Commit, Value } from '../../ray/Graph.ts'
+import { typeOf } from '../../nexus/files.ts'
 import { nexus, upload, uuid } from '../client.ts'
 import { around, bounds, isLine, touch, views, type Point, type View } from './geometry.ts'
 
@@ -89,7 +90,7 @@ export async function drop(board: string, files: File[], p: Point) {
   for (const file of files) {
     const at = { x: p.x + i * 30, y: p.y + i++ * 30 }
     if (/\.(md|markdown|txt)$/i.test(file.name)) { make(board, { kind: 'note', text: await file.text(), x: at.x - 160, y: at.y - 120, w: 320, h: 240 }); continue }
-    let w = 320, h = /^audio/.test(file.type) ? 100 : /^(video|application\/pdf)/.test(file.type) ? 240 : 60
+    const type = typeOf(file.name, file.type); let w = 320, h = /^audio/.test(type) ? 100 : /^video/.test(type) ? 240 : 110; if (/pdf|epub|ebook|djvu|postscript/.test(type)) { w = 300; h = 424 } else if (/officedocument|opendocument|msword|^text/.test(type)) { w = 300; h = 360 }
     if (file.type.startsWith('image/')) { const b = await createImageBitmap(file).catch(() => undefined); if (b) { const s = Math.min(1, 560 / Math.max(b.width, b.height)); w = b.width * s; h = b.height * s } else h = 240 }
     const id = make(board, { kind: 'image', x: at.x - w / 2, y: at.y - h / 2, w, h })
     try { await upload(`${board}/items/${id}/file`, file) } catch (e) { nexus.say((e as Error).message); remove(board, [id]) }

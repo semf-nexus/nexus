@@ -6,7 +6,8 @@ import type { Graph } from '../../ray/Graph.ts'
 import { NAME, type MapLink, type Programs } from '../../nexus/Nexus.ts'
 import { nexus } from '../client.ts'
 import { made } from './projects.tsx'
-import { boundary, views } from './geometry.ts'
+import { boundary, placed, views } from './geometry.ts'
+import { anything, fitting, lay, notes, type Laid, type Way } from './ways.ts'
 import type { Box, Camera, View } from './geometry.ts'
 
 export const isPlayer = (at: string) => /^@[^/]+$/.test(at), isVault = (at: string) => /^@[^/]+\/notes\/[^/]+$/.test(at), isProject = (at: string) => /\/projects\/[^/]+$/.test(at) || isBio(at)
@@ -47,7 +48,7 @@ const item = (board: string, id: string, f: Partial<View> & Box): View => same(`
 const TALL: Record<string, number> = { face: 130, words: 90, sites: 90, similar: 160, projects: 160, reading: 260, info: 260, everyone: 440, discord: 440, page: 900, bring: 150, logo: 3300 }
 /** As it is drawn: as tall as what is in it, and a note that is being read unfolded where it is. */
 export function dress(v: View): View {
-  if (v.kind === 'note' && v.of && unfolded.at === v.at) return same('~' + v.at, { ...v, kind: 'panel', text: 'page', w: Math.max(v.w, 700), h: heights.get(v.at + '~') ?? TALL.page, z: 1e6, locked: false })
+  if (v.kind === 'note' && v.of && unfolded.at === v.at) return same('~' + v.at, { ...v, kind: 'panel', text: 'page', w: Math.max(v.w, 700 * (v.k ?? 1)), h: (heights.get(v.at + '~') ?? TALL.page) * (v.k ?? 1), z: 1e6, locked: false })
   if (v.kind === 'panel' && v.text !== 'bring' && v.text !== 'logo' && v.text !== 'page') return same('~' + v.at, { ...v, h: Math.max(v.text === 'everyone' || v.text === 'discord' ? 440 : 80, heights.get(v.at) ?? TALL[v.text] ?? 300) })
   return v
 }
@@ -85,23 +86,32 @@ function player(g: Graph, at: string): View[] {
   imports.forEach((x, i) => out.push(item(at, 'n-' + x.split('/').pop(), { kind: 'space', of: x, x: -620, y: i * 390, w: 520, h: 350 })))
   return out
 }
-/** Notes lie in the folders they came in. */
+// ---- Ways of seeing what is in a Space ----
+const ways = new Map<string, Way>(), lain = new Map<string, { version: string, sig: string, when: number, cost: number, laid: Laid, fits: Way }>()
+const chosen = (at: string): Way | undefined => { let w = ways.get(at); if (!w) { try { w = localStorage.getItem('way ' + at) as Way ?? undefined } catch {} if (w) ways.set(at, w) } return w }
+/** Only for whoever looks, and kept for the next time. */
+export function see(at: string, way?: Way) { if (way) ways.set(at, way); else ways.delete(at); try { way ? localStorage.setItem('way ' + at, way) : localStorage.removeItem('way ' + at) } catch {} known.delete(at); layout++; nexus.tell('layout') }
+/** How a Space is laid out, when that isn't by where things were put. */
+export function laid(g: Graph, at: string): Laid | undefined {
+  const own = chosen(at); if (at === '' || isBio(at) || !isVault(at) && (!own || own === 'placed')) return
+  const version = g.version(at) + (own ?? ''), had = lain.get(at); if (had?.version === version) return had.laid
+  // While much is coming in, not for every bit of it.
+  if (had && performance.now() - had.when < had.cost * 12 && had.laid.way === (own ?? had.fits)) { setTimeout(() => nexus.tell('layout'), had.cost * 12 + 20); return had.laid }
+  const { things, topics } = isVault(at) ? notes(g, at) : anything(g, placed(g, at), v => v.of && titleOf(g, v.of) || v.text.slice(0, 80) || v.preview?.title || v.file?.name || v.kind), fits = isVault(at) ? fitting(things, topics, g.at(at + '/way').one?.value) : 'placed', way = own && own !== 'placed' ? own : fits
+  const sig = way + JSON.stringify([things, topics]); if (had?.sig === sig) { had.version = version; return had.laid }
+  const start = performance.now(), out = lay(way, things, topics); lain.set(at, { version, sig, when: performance.now(), cost: performance.now() - start, laid: out, fits }); return out
+}
+/** Which ways there are to see what is in it, and which is used. */
+export function waysOf(g: Graph, at: string): { now: Way, all: Way[] } | undefined {
+  if (at === '' || isBio(at)) return
+  if (isVault(at)) { const l = laid(g, at)!; return { now: l.way, all: ['map', 'graph', 'time', ...l.things.some(t => t.folder) ? ['folders' as const] : []] } }
+  const all = placed(g, at); return all.filter(v => v.kind !== 'frame').length < 4 ? undefined : { now: chosen(at) ?? 'placed', all: ['placed', ...all.some(v => v.kind === 'frame') ? ['map' as const] : [], 'graph', 'time'] }
+}
+/** The notes of an import, where that puts them. */
 function vault(g: Graph, at: string): View[] {
   if (!g.has(at + '/kind')) return []
-  const out = [item(at, 'info', { text: 'info', x: -540, y: 0, w: 480, h: 0 })], folders = new Map<string, string[]>()
-  for (const id of g.children(at + '/pages')) {
-    const path = String(g.at(`${at}/pages/${id}/path`).one?.value ?? ''); if (!g.has(`${at}/pages/${id}/title`) || /\.(png|jpe?g|gif|webp|svg|pdf)$/i.test(path)) continue
-    const folder = path.includes('/') ? path.split('/')[0] : ''; folders.get(folder)?.push(id) ?? folders.set(folder, [id])
-  }
-  const all = [...folders].sort((a, b) => b[1].length - a[1].length), total = all.reduce((s, x) => s + x[1].length, 0), wide = Math.max(1100, Math.sqrt(total) * 420); let x = 0, y = 0, row = 0
-  for (const [folder, ids] of all) {
-    const name = (id: string) => String(g.at(`${at}/pages/${id}/path`).one?.value ?? g.at(`${at}/pages/${id}/title`).one?.value ?? '').toLowerCase(), across = Math.min(ids.length, Math.max(2, Math.ceil(Math.sqrt(ids.length * 0.9)))), w = across * 310 + 30, h = Math.ceil(ids.length / across) * 230 + 30
-    if (x && x + w > wide) { x = 0; y += row + 90; row = 0 }
-    out.push(item(at, 'f-' + folder, { kind: 'frame', text: folder || 'Notes', x, y, w, h, z: 0, locked: true }))
-    const sorted = ids.map(id => [name(id), id]).sort((a, b) => a[0] < b[0] ? -1 : 1)
-    sorted.forEach(([, id], i) => out.push(item(at, id, { kind: 'note', of: `${at}/pages/${id}`, x: x + 30 + i % across * 310, y: y + 30 + Math.floor(i / across) * 230, w: 280, h: 200 })))
-    x += w + 60; row = Math.max(row, h)
-  }
+  const l = laid(g, at)!, out = [item(at, 'info', { text: 'info', x: l.box.x - 540, y: l.box.y, w: 480, h: 0 })]
+  for (const t of l.things) { const p = l.spots.get(t.id)!; if (g.has(`${at}/pages/${t.id}/title`)) out.push(item(at, t.id, { kind: 'note', of: `${at}/pages/${t.id}`, x: p.x - t.w / 2, y: p.y - t.h / 2, w: t.w, h: t.h, k: l.scale.get(t.id) })) }
   return out
 }
 
@@ -139,7 +149,5 @@ function place(n: number, near: [number, number, number][], by: [number, number]
 /** What the thing pointed at has to do with the others here. A line only for that: all of them would be a hairball. */
 export function relations(g: Graph, board: string, id: string): { from: string, to: string, why: string, color: string, dash?: string }[] {
   if (board === '') { const i = home.index.get(id), m = home.map; if (i === undefined || !m) return []; const ids = [...home.index.keys()]; return m.links.filter(l => l.from === i || l.to === i).map(l => ({ from: ids[l.from], to: ids[l.to], why: LINES[l.why][1], color: LINES[l.why][0], dash: l.why === 'follows' ? '3 5' : undefined })) }
-  if (!isVault(board)) return []
-  const to = (a: string) => g.at(`${board}/pages/${a}/links`).map(e => String((e.value as any)?.['@'] ?? '').split('/').pop()!).values
-  return [...to(id).map(x => ({ from: id, to: x, why: 'links to', color: '#18A8BA' })), ...g.children(board + '/pages').filter(x => x !== id && to(x).includes(id)).map(x => ({ from: x, to: id, why: 'linked from', color: '#e6ba34' }))]
+  return []
 }

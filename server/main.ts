@@ -1,11 +1,15 @@
 import http, { type IncomingMessage, type ServerResponse } from 'node:http'
 import net from 'node:net'
+import { once } from 'node:events'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync, createReadStream } from 'node:fs'
 import { join, normalize, extname } from 'node:path'
 import { allows, mayCommit } from '../ray/Access.ts'
 import { valid } from '../ray/Location.ts'
 import type { File } from '../nexus/Nexus.ts'
+import { typeOf } from '../nexus/files.ts'
+import { zip } from './zip.ts'
+import { page as page_ } from './programs/files.ts'
 import { config, log } from './config.ts'
 import { store } from './programs.ts'
 import { sessionOf, open, login, forget } from './Auth.ts'
@@ -44,24 +48,52 @@ async function file(request: IncomingMessage, response: ServerResponse, url: URL
     if (!ours(request)) return end(response, 403, 'Not from here')
     const commit = store.graph.set(at, null)
     if (!mayCommit(store.graph, caller, commit)) return end(response, 403, 'You can\'t change this')
-    const parts: Buffer[] = []; let size = 0
-    for await (const part of request) { size += part.length; if (size > 100e6) { end(response, 413, 'Files can be up to 100 MB'); request.destroy(); return } parts.push(part) }
-    const type = String(request.headers['content-type'] ?? '').split(';')[0] || 'application/octet-stream'
-    const value: File = { file: store.save(Buffer.concat(parts)), name: decodeURIComponent(String(request.headers['x-name'] ?? 'file')).slice(0, 200), type, size }
+    const got = await store.receive(request, 500e6); if (!got) { end(response, 413, 'Files can be up to 500 MB'); request.destroy(); return }
+    const name = decodeURIComponent(String(request.headers['x-name'] ?? 'file')).slice(0, 200), type = typeOf(name, String(request.headers['content-type'] ?? '').split(';')[0])
+    const value: File = { file: got.file, name, type, size: got.size }
     store.commit({ ...store.graph.set(at, value), who: caller.me })
     return response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))
   }
   const value = store.graph.at(at).one?.value as File | undefined
   if (!value?.file || !allows(store.graph, caller, at) || !store.has(String(value.file))) return end(response, 404)
-  const type = String(value.type), shown = SHOWN.test(type), tag = `"${value.file}"`
+  const type = String(value.type), shown = SHOWN.test(type) && !url.searchParams.has('download'), tag = `"${value.file}"`
   const name = encodeURIComponent(String(value.name))
   response.setHeader('content-security-policy', `sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:`)
   if (type === 'application/pdf') response.setHeader('content-security-policy', `default-src 'none'; object-src 'self'; plugin-types application/pdf; frame-ancestors 'self'`)
   response.setHeader('cache-control', 'private, no-cache')
+  // One page of it, as a picture.
+  const n = Number(url.searchParams.get('page'))
+  if (n) { const at = type === 'application/pdf' ? await page_(String(value.file), n, Number(url.searchParams.get('w')) || 1000) : undefined; if (!at) return end(response, 404); response.setHeader('cache-control', 'private, max-age=86400'); response.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': statSync(at).size }); return void createReadStream(at).pipe(response) }
   response.setHeader('etag', tag)
   if (request.headers['if-none-match'] === tag) { response.writeHead(304).end(); return }
-  response.writeHead(200, { 'content-type': shown ? type : 'application/octet-stream', 'content-length': Number(value.size), 'content-disposition': `${shown ? 'inline' : 'attachment'}; filename*=UTF-8''${name}` })
-  store.read(String(value.file)).pipe(response)
+  response.setHeader('accept-ranges', 'bytes')
+  // Part of it: what plays sound and video asks for where one goes to.
+  const part = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? ''), size = Number(value.size); let start = 0, last = size - 1
+  if (part && (part[1] || part[2])) { if (part[1]) { start = +part[1]; if (part[2]) last = Math.min(last, +part[2]) } else start = Math.max(0, size - +part[2]); if (start > last) { response.setHeader('content-range', `bytes */${size}`); return end(response, 416) } response.setHeader('content-range', `bytes ${start}-${last}/${size}`) }
+  response.writeHead(part ? 206 : 200, { 'content-type': shown ? type : 'application/octet-stream', 'content-length': last - start + 1, 'content-disposition': `${shown ? 'inline' : 'attachment'}; filename*=UTF-8''${name}` })
+  if (!size) return void response.end()
+  store.read(String(value.file), { start, end: last }).pipe(response)
+}
+/** Everything in an import as files in folders again, the way it came: notes as they are here now, and the files as they were. */
+async function archive(request: IncomingMessage, response: ServerResponse, url: URL) {
+  const at = url.pathname.slice('/zip/'.length).split('/').map(decodeURIComponent).join('/'), caller = sessionOf(request)?.caller ?? { names: new Set(['@public']) }
+  if (!valid(at) || !/^@[^/]+\/notes\/[^/]+$/.test(at) || !allows(store.graph, caller, at + '/title')) return end(response, 404)
+  const { graph } = store, one = (x: string) => graph.at(x).one?.value, used = new Set<string>(), name = String(one(at + '/title') ?? 'Notes').replace(/[\\/:*?"<>|]+/g, ' ')
+  response.writeHead(200, { 'content-type': 'application/zip', 'cache-control': 'no-store', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}.zip` })
+  const all = function* () {
+    for (const id of graph.children(at + '/pages')) {
+      const here = `${at}/pages/${id}`; if (!allows(graph, caller, here + '/content/text')) continue
+      const file = one(here + '/content/file') as File | undefined, text = graph.at(here + '/content/text').map(e => String(e.value)).values.join('\n\n'), own = String(one(here + '/path') ?? ''), title = String(one(here + '/title') ?? id)
+      // What came from a site or from Notion has no file name of its own.
+      let path = (/^[\w-]+:|^\/|^[0-9a-f-]{32,36}(\/|$)/.test(own) || !own ? title.replace(/[\\/:*?"<>|]+/g, ' ') : own).split('/').filter(x => x && x !== '..' && x !== '.').join('/').slice(0, 400) || id
+      if (!file && !/\.(md|markdown|mdx|txt|org|rst)$/i.test(path)) path = path.replace(/\.html?$/i, '') + '.md'
+      for (let n = 2, was = path; used.has(path.toLowerCase()); n++) path = was.replace(/(\.\w+)?$/, x => ` ${n}${x}`)
+      used.add(path.toLowerCase()); const when = Number(one(here + '/when')) || undefined
+      if (file) { if (store.has(String(file.file))) yield { path, when, bytes: () => store.bytes(String(file.file)) } } else yield { path, when, bytes: () => Buffer.from(text) }
+    }
+  }
+  for (const part of zip(all())) if (!response.write(part)) { if (response.destroyed) return; await Promise.race([once(response, 'drain'), once(response, 'close')]); if (response.destroyed) return }
+  response.end()
 }
 
 function still(request: IncomingMessage, response: ServerResponse, url: URL) {
@@ -87,6 +119,7 @@ const server = http.createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', config.url)
     guard(response)
     if (url.pathname.startsWith('/file/')) return await file(request, response, url)
+    if (url.pathname.startsWith('/zip/')) return await archive(request, response, url)
     if (url.pathname === '/session') { if (!sessionOf(request)) open(response); return void response.writeHead(204, { 'cache-control': 'no-store' }).end() }
     if (url.pathname.startsWith('/login/')) return await login(request, response, url)
     if (url.pathname === '/logout' && request.method === 'POST' && ours(request)) {

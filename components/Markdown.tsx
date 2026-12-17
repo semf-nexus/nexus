@@ -3,6 +3,8 @@
 import type { ReactNode } from 'react'
 import { go, safe } from './client.ts'
 import { Go } from './ui.tsx'
+import { isImage } from '../nexus/notes.ts'
+import { Shown } from './Files.tsx'
 
 /** Where `[[a note]]` or a relative address leads. */
 export type Resolve = (name: string, image: boolean) => string | undefined
@@ -17,7 +19,7 @@ export function inline(text: string, resolve?: Resolve, depth = 0): ReactNode[] 
     at = m.index + m[0].length; const key = k++
     const image = m[3] ?? m[7], to = m[4] ?? m[9] ?? m[10]
     if (m[2] !== undefined) out.push(<code key={key}>{m[2].trim()}</code>)
-    else if (image !== undefined) { const src = /^https?:/.test(image) ? safe(image) : resolve?.(image, true); out.push(src ? <img key={key} src={src} alt={m[6] ?? ''} loading="lazy" referrerPolicy="no-referrer" draggable={false} /> : <span key={key} className="unknown">[{m[6] || image}]</span>) }
+    else if (image !== undefined) { const src = /^https?:/.test(image) ? safe(image) : resolve?.(image, true); out.push(src && !/^https?:/.test(image) && !isImage(image) && src.endsWith('/content/file') ? <Shown key={key} at={decodeURIComponent(src.slice('/file/'.length))} /> : src ? <img key={key} src={src} alt={m[6] ?? ''} loading="lazy" referrerPolicy="no-referrer" draggable={false} /> : <span key={key} className="unknown">[{m[6] || image}]</span>) }
     else if (to !== undefined) {
       const label = m[4] !== undefined ? m[5] ?? m[4] : m[8] !== undefined ? more(m[8]) : m[10], outside = /^(https?|mailto):/.test(to), href = outside ? safe(to) : resolve?.(to, false)
       out.push(href ? outside ? <a key={key} href={href} target="_blank" rel="noopener noreferrer">{label}</a> : <Go key={key} to={href}>{label}</Go> : <span key={key} className="unknown">{label}</span>)
@@ -60,7 +62,8 @@ function blocks(lines: string[], resolve?: Resolve, depth = 0): ReactNode[] {
     }
     const some = [line]; i++
     while (i < lines.length && lines[i].trim() && !/^\s*(#{1,6}\s|```|~~~|>|[-*+]\s|\d+[.)]\s)/.test(lines[i])) some.push(lines[i++])
-    out.push(<p key={key}>{some.flatMap((x, j) => j ? [<br key={'b' + j} />, ...inline(x, resolve).map((n, l) => typeof n === 'string' ? n : <span key={j + '.' + l}>{n}</span>)] : inline(x, resolve))}</p>)
+    // A file shown in it is more than a paragraph can hold.
+    const P = some.some(x => /!(\[\[|\[[^\]]*\]\()/.test(x)) ? 'div' : 'p'; out.push(<P key={key} className={P === 'div' ? 'p' : undefined}>{some.flatMap((x, j) => j ? [<br key={'b' + j} />, ...inline(x, resolve).map((n, l) => typeof n === 'string' ? n : <span key={j + '.' + l}>{n}</span>)] : inline(x, resolve))}</P>)
   }
   return out
 }

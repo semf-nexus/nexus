@@ -6,12 +6,13 @@ import { Avatar, Dialog, Go, Icon, Menu, picture, ago } from './ui.tsx'
 import { Board } from './Board.tsx'
 import { SearchBox } from './Search.tsx'
 import { Settings, Welcome } from './Settings.tsx'
-import { Import } from './Notes.tsx'
+import { Import, type Given } from './Notes.tsx'
+import { follow, links, look } from './sync.ts'
 import { loadHome, route } from './board/spaces.ts'
 
 /** There are no pages: an address is a place on the canvas. */
 export function App() {
-  const path = usePath(), [ready, set] = useState(false), [search, setSearch] = useState<string>(), [tool, setTool] = useState<'import' | 'settings'>()
+  const path = usePath(), [ready, set] = useState(false), [search, setSearch] = useState<string>(), [tool, setTool] = useState<'import' | 'settings'>(), [given, give] = useState<Given>()
   useVersion('~me'); const me = nexus.me, known = nexus.known
   useEffect(() => {
     void nexus.start(); set(true)
@@ -20,13 +21,15 @@ export function App() {
     take(); addEventListener('hashchange', take)
     if (/login=failed/.test(location.search)) { nexus.say('Logging in didn\'t work, try again'); step('/', true) }
     if (/login=taken/.test(location.search)) { nexus.say('That account belongs to someone else here'); step('/settings', true) }
-    travel.show = setTool; travel.ask = setSearch; if (location.pathname === '/search') { setSearch(new URLSearchParams(location.search).get('q') ?? ''); step('/', true) }
+    travel.show = (what, x) => { give(x); setTool(what) }; travel.ask = setSearch; if (location.pathname === '/search') { setSearch(new URLSearchParams(location.search).get('q') ?? ''); step('/', true) }
     const key = (e: KeyboardEvent) => { const cmd = e.metaKey || e.ctrlKey, writing = (e.target as HTMLElement).closest?.('input:not([type=range], [type=checkbox], [type=file]), textarea, select, [contenteditable]'), open = !!document.querySelector('[aria-label=Search][role=dialog]')
       // Pressed again, the browser's own finding is what opens.
       if (cmd && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'f') ? !open : e.key === '/' && !cmd && !writing && !document.querySelector('.veil')) { e.preventDefault(); setSearch('') } else if (cmd && e.key === 'k') { e.preventDefault(); setSearch(undefined) }
     }; addEventListener('keydown', key)
     return () => { removeEventListener('hashchange', take); removeEventListener('keydown', key) }
   }, [])
+  // Folders held on to are looked at from when someone is here.
+  useEffect(() => { if (me) void follow() }, [me]); useVersion('~links'); const asks = [...links.values()].filter(l => l.state === 'ask' && l.at.startsWith(me + '/'))
   // The outermost Space, as this caller may see it, and again now and then.
   useEffect(() => { if (!known) return; const load = () => void loadHome().catch(() => {}); load(); const t = setInterval(load, 120_000); return () => clearInterval(t) }, [me, known])
   useEffect(() => { if (nexus.pending && path !== '/welcome') step('/welcome', true) }, [path, nexus.pending])
@@ -34,8 +37,8 @@ export function App() {
   useEffect(() => { const x = /^\/(?:(@[^/]+)\/)?(import|settings)$/.exec(path.split('?')[0]); if (!x || !known || (x[1] && x[1] !== me)) return; if (me) setTool(x[2] as 'import'); step(me ? '/' + me : '/', true) }, [path, me, known])
   if (!ready || !path || (path.startsWith('/settings') && !known)) return null
   const place = route(path) ?? { board: '' }
-  return <><Board key={place.board} at={place.board} open={place.open} />{path === '/welcome' ? <Welcome /> : me && (!place.board || place.board.split('/')[0] === me) && <div className="controls"><button className="btn" title="Settings" aria-label="Settings" onClick={() => setTool('settings')}><Icon name="settings" /></button><button className="btn main" onClick={() => setTool('import')}><Icon name="import" />Import</button></div>}
-    {tool && me && <Dialog wide title={tool === 'import' ? 'Import' : 'Settings'} close={() => setTool(undefined)}><div className="sheet">{tool === 'import' ? <Import at={me} close={() => setTool(undefined)} /> : <Settings />}</div></Dialog>}{search !== undefined && <SearchBox key={search} start={search} here={place.board} close={() => setSearch(undefined)} />}<Status /></>
+  return <><Board key={place.board} at={place.board} open={place.open} />{path === '/welcome' ? <Welcome /> : me && (!place.board || place.board.split('/')[0] === me) && <div className="controls">{asks.map(l => <button key={l.at} className="btn wide" title="Your browser asks again before it may be read" onClick={() => void look(l.at, true)}><Icon name="folder" />Sync {l.name}</button>)}<button className="btn" title="Settings" aria-label="Settings" onClick={() => setTool('settings')}><Icon name="settings" /></button><button className="btn main" onClick={() => setTool('import')}><Icon name="import" />Import</button></div>}
+    {tool && me && <Dialog wide title={tool === 'import' ? 'Import' : 'Settings'} close={() => setTool(undefined)}><div className="sheet">{tool === 'import' ? <Import at={me} given={given} close={() => { setTool(undefined); give(undefined) }} /> : <Settings />}</div></Dialog>}{search !== undefined && <SearchBox key={search} start={search} here={place.board} close={() => setSearch(undefined)} />}<Status /></>
 }
 
 export function Top({ crumbs, children }: { crumbs?: React.ReactNode, children?: React.ReactNode }) {
